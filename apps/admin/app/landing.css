@@ -1720,14 +1720,22 @@ html {
   max-width: 280px;
 }
 
+/*
+ * Seven tiles in a column about 270px wide.
+ *
+ * At the old 40px and 10px gap, four fitted and the rest ran past the column —
+ * so the tiles are smaller and the row is allowed to wrap on narrow screens
+ * rather than overflow.
+ */
 .lp-social {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .lp-social a {
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--r-sm);
   border: 1px solid var(--lp-border);
   background: var(--lp-surface);

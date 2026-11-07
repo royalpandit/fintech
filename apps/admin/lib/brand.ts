@@ -6,6 +6,32 @@ export const BRAND_LOGO_SRC = "/finuer-logo.png";
 export const BRAND_LOGO_DARK_SRC = "/finuer-logo-dark.png";
 export const BRAND_SUPPORT_EMAIL = "support@finuer.ai";
 
+/**
+ * Finuer's own profiles, in the order they are shown.
+ *
+ * One list rather than markup: the footer carried four of these as href="#",
+ * which is a link that looks live and goes nowhere. Anything that needs to
+ * point at a Finuer account — footer, share sheet, email, structured data —
+ * reads them from here, so a new network or a changed handle is one edit.
+ *
+ * `key` is what picks the icon in components/brand/social-links.tsx; adding a
+ * network means adding it there too, and TypeScript will say so.
+ */
+export type BrandSocialKey =
+  | "x" | "instagram" | "youtube" | "linkedin" | "facebook" | "reddit" | "telegram";
+
+export type BrandSocial = { key: BrandSocialKey; label: string; href: string };
+
+export const BRAND_SOCIALS: readonly BrandSocial[] = [
+  { key: "x",         label: "X",         href: "https://x.com/finuerapp" },
+  { key: "instagram", label: "Instagram", href: "https://www.instagram.com/finuerapp/" },
+  { key: "youtube",   label: "YouTube",   href: "https://www.youtube.com/@Finuer" },
+  { key: "linkedin",  label: "LinkedIn",  href: "https://www.linkedin.com/company/finuer/" },
+  { key: "facebook",  label: "Facebook",  href: "https://www.facebook.com/profile.php?id=61593656523022" },
+  { key: "reddit",    label: "Reddit",    href: "https://www.reddit.com/user/Finuer/" },
+  { key: "telegram",  label: "Telegram",  href: "https://t.me/finuer" },
+] as const;
+
 /** Finuer brand palette — use in JS/charts; CSS mirrors these as --brand-* tokens */
 export const BRAND_COLORS = {
   primary: "#0EA5E9",

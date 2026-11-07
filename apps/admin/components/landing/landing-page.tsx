@@ -2,6 +2,7 @@ import Link from "next/link";
 import LandingHeader from "./landing-header";
 import LandingTicker from "./landing-ticker";
 import FinuerLogo from "@/components/brand/finuer-logo";
+import SocialLinks from "@/components/brand/social-links";
 import Reveal from "@/components/motion/reveal";
 import Counter from "@/components/motion/counter";
 import LandingBackground from "./landing-background";
@@ -332,12 +333,7 @@ export default function LandingPage({ advisors = FALLBACK_ADVISORS }: Props) {
             <div className="lp-footer-brand">
               <FinuerLogo href="/" height={40} className="lp-brand-logo" />
               <p>India&apos;s all-in-one platform for learning, investing, and connecting with verified advisors.</p>
-              <div className="lp-social">
-                <a href="#" aria-label="X">X</a>
-                <a href="#" aria-label="Instagram">IG</a>
-                <a href="#" aria-label="YouTube">YT</a>
-                <a href="#" aria-label="LinkedIn">in</a>
-              </div>
+              <SocialLinks />
             </div>
             <div className="lp-footer-col" id="resources">
               <h4>Products</h4>
