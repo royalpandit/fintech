@@ -6,7 +6,10 @@ import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
 import ThemeInitScript from "@/components/theme/theme-init-script";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import AmbientBackground from "@/components/motion/ambient-background";
-import ChatWidget from "@/components/chat-widget";
+// Floating chat bubble — turned off, not removed. components/chat-widget.tsx
+// still exists; uncomment this import and the <ChatWidget /> below to bring the
+// launcher back on every route.
+// import ChatWidget from "@/components/chat-widget";
 
 /**
  * Geist is self-hosted here and exposed as --font-geist-sans / --font-geist-mono,
@@ -39,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AmbientBackground />
         <ThemeProvider>
           {children}
-          <ChatWidget />
+          {/* <ChatWidget /> */}
         </ThemeProvider>
       </body>
     </html>
