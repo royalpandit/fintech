@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { verifyExchangeTicker } from "@/lib/professional-verification";
 import { err, parseBody } from "@/lib/api-helpers";
 import { createSession, signAccessToken } from "@/lib/auth";
 import {
@@ -134,6 +135,35 @@ export async function POST(req: NextRequest) {
       if (credentialError) {
         warn("rejected: invalid professional credentials", { professionalType });
         return err(credentialError);
+      }
+
+      /*
+       * The one credential that can be checked against a real source here.
+       *
+       * A listed company's ticker either prices on the exchange it claims or it
+       * does not, and the suffix makes the answer exchange-specific. SEBI, AMFI
+       * and the MCA have no public lookup between them, so every other
+       * registration is format plus the admin's review.
+       *
+       * A feed that is unreachable is not evidence against an applicant, so
+       * only a definite "no such symbol" rejects; anything else goes through to
+       * the same review as before, with the outcome recorded for the reviewer.
+       */
+      if (professionalType === "listed_company") {
+        const check = await verifyExchangeTicker(
+          verificationDetails.exchange ?? "",
+          verificationDetails.ticker ?? "",
+        );
+        if (check === "not_found") {
+          warn("rejected: ticker not listed on the stated exchange", {
+            exchange: verificationDetails.exchange,
+            ticker: verificationDetails.ticker,
+          });
+          return err(
+            `${verificationDetails.exchange} has no listed symbol "${verificationDetails.ticker}". Check the ticker as it appears on the exchange.`,
+          );
+        }
+        verificationDetails.tickerCheck = check;
       }
 
       if (professionalType === "finance_creator") {

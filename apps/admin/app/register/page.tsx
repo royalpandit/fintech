@@ -7,9 +7,11 @@ import AltLoginMethods from "@/components/auth/alt-login-methods";
 import AuthSplitLayout from "@/components/auth/auth-split-layout";
 import {
   PROFESSIONAL_TYPES,
-  REGULATED_REGISTRATION_TYPES,
+  needsRegisteredName,
+  registeredNameLabel,
   registrationFieldLabel,
   registrationFieldPlaceholder,
+  registrationTypeChoices,
   validateProfessionalCredentials,
   type ProfessionalType,
 } from "@/lib/professional-types";
@@ -263,13 +265,14 @@ export default function RegisterPage() {
                 ))}
               </select>
 
-              {(professionalType === "advisory_firm" ||
-                professionalType === "wealth_manager" ||
-                professionalType === "financial_platform" ||
-                professionalType === "listed_company") && (
+              {needsRegisteredName(professionalType) && (
                 <>
+                  {/* Asked of individuals too, not only firms: a registration
+                      number is confirmed against the name held beside it on the
+                      regulator's register, so the number alone verifies
+                      nothing. */}
                   <label className="theme-label" htmlFor="register-entity-name">
-                    Registered Company / Entity Name
+                    {registeredNameLabel(professionalType)}
                   </label>
                   <input
                     id="register-entity-name"
@@ -296,7 +299,7 @@ export default function RegisterPage() {
                     style={{ marginBottom: 16 }}
                   >
                     <option value="">Select registration category</option>
-                    {REGULATED_REGISTRATION_TYPES.map((item) => (
+                    {registrationTypeChoices(professionalType).map((item) => (
                       <option key={item.value} value={item.value}>{item.label}</option>
                     ))}
                   </select>

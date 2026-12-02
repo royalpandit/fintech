@@ -37,6 +37,55 @@ export const REGULATED_REGISTRATION_TYPES = [
 
 export type RegulatedRegistrationType = (typeof REGULATED_REGISTRATION_TYPES)[number]["value"];
 
+/*
+ * What a wealth manager may register as.
+ *
+ * Narrower than an advisory firm's list on purpose: a wealth manager advises,
+ * runs portfolios or distributes funds. Research analyst (INH) and stock broker
+ * (INZ) are different businesses, and offering them here invited a registration
+ * that does not describe the person holding it.
+ */
+export const WEALTH_MANAGER_REGISTRATION_TYPES = REGULATED_REGISTRATION_TYPES.filter(
+  (type) =>
+    type.value === "investment_advisor" ||
+    type.value === "portfolio_manager" ||
+    type.value === "mutual_fund_distributor",
+);
+
+/** The registration categories a given type may choose between. */
+export function registrationTypeChoices(type: ProfessionalType) {
+  return type === "wealth_manager" ? WEALTH_MANAGER_REGISTRATION_TYPES : REGULATED_REGISTRATION_TYPES;
+}
+
+/*
+ * Every registration is a number AND a name.
+ *
+ * The number alone cannot be checked against anything: SEBI's register, AMFI's
+ * ARN list and the MCA's index are all searched by number and then confirmed by
+ * the name against it. Asking only firms and companies for a name — which is
+ * what this did — left the individual registrations with nothing to confirm.
+ */
+const REGISTERED_NAME_LABEL: Partial<Record<ProfessionalType, string>> = {
+  investment_advisor: "Name as registered with SEBI",
+  research_analyst: "Name as registered with SEBI",
+  portfolio_manager: "Name as registered with SEBI",
+  stock_broker: "Name as registered with SEBI",
+  mutual_fund_distributor: "Name as registered with AMFI",
+  advisory_firm: "Registered firm / entity name",
+  wealth_manager: "Name as registered with the regulator",
+  financial_platform: "Registered company name",
+  listed_company: "Registered company name",
+};
+
+export function registeredNameLabel(type: ProfessionalType): string {
+  return REGISTERED_NAME_LABEL[type] ?? "Registered name";
+}
+
+/** Whether this type is asked for a registered name at all. */
+export function needsRegisteredName(type: ProfessionalType): boolean {
+  return type !== "finance_creator";
+}
+
 export type ProfessionalDetails = Record<string, string>;
 
 export function professionalDetailsFromUnknown(value: unknown): ProfessionalDetails {
@@ -107,6 +156,7 @@ export function validateProfessionalCredentials(
 
   if (type === "investment_advisor" || type === "research_analyst" ||
       type === "portfolio_manager" || type === "stock_broker") {
+    if (!entityName) return `${registeredNameLabel(type)} is required.`;
     const prefix = REGISTRATION_PREFIX[type]!;
     if (!new RegExp(`^${prefix}[0-9]{9}$`).test(registration)) {
       return `Registration number must match ${prefix} followed by 9 digits.`;
@@ -115,15 +165,22 @@ export function validateProfessionalCredentials(
   }
 
   if (type === "mutual_fund_distributor") {
+    if (!entityName) return `${registeredNameLabel(type)} is required.`;
     return /^ARN-[0-9]{1,8}$/.test(registration)
       ? null
       : "AMFI ARN must be in the format ARN- followed by digits.";
   }
 
   if (type === "advisory_firm" || type === "wealth_manager") {
-    if (!entityName) return "Registered firm / entity name is required.";
+    if (!entityName) return `${registeredNameLabel(type)} is required.`;
     if (!isRegulatedRegistrationType(details.regulatoryType)) {
       return "Select the registration category for this firm / wealth manager.";
+    }
+    if (
+      type === "wealth_manager" &&
+      !WEALTH_MANAGER_REGISTRATION_TYPES.some((item) => item.value === details.regulatoryType)
+    ) {
+      return "A wealth manager registers as an Investment Adviser, Portfolio Manager or Mutual Fund Distributor.";
     }
     const prefix = REGISTRATION_PREFIX[details.regulatoryType]!;
     const pattern = details.regulatoryType === "mutual_fund_distributor"
