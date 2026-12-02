@@ -31,7 +31,7 @@ export type FinuerBasketCardData = {
     alpha?: number | null;
     excessReturn?: number | null;
     beta?: number | null;
-    performanceStatus: "outperforming" | "underperforming";
+    performanceStatus: "outperforming" | "underperforming" | "neutral";
     /** False when the basket has no benchmark to be measured against. */
     benchmarked?: boolean;
   };
@@ -77,6 +77,7 @@ export default function FinuerBasketCard({
 }: Props) {
   const p = basket.performance;
   const outperforming = p.performanceStatus === "outperforming";
+  const underperforming = p.performanceStatus === "underperforming";
   // A missing benchmark is not a bad result, and must not be shown as one.
   const benchmarked = p.benchmarked !== false;
   const oneYear = p.oneYearReturn ?? p.basketReturn;
@@ -129,17 +130,28 @@ export default function FinuerBasketCard({
                 {formatReturnPct(oneYear)}
               </p>
             </div>
+            {/* Three outcomes, not two: level with the index is its own
+                answer, and a basket with no index to measure against is a
+                fourth thing again. */}
             <span
               className={`finuer-basket-status-pill ${
                 !benchmarked
                   ? ""
                   : outperforming
                     ? "finuer-basket-status-pill--up"
-                    : "finuer-basket-status-pill--down"
+                    : underperforming
+                      ? "finuer-basket-status-pill--down"
+                      : ""
               }`}
             >
               <span className="finuer-basket-status-dot" />
-              {!benchmarked ? "Not benchmarked" : outperforming ? "Outperforming" : "Underperforming"}
+              {!benchmarked
+                ? "Not benchmarked"
+                : outperforming
+                  ? "Outperforming"
+                  : underperforming
+                    ? "Underperforming"
+                    : "Matching benchmark"}
             </span>
           </div>
 

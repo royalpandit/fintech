@@ -112,12 +112,25 @@ export function getBenchmarkField(timePeriod: FinuerBasketTimePeriod): Benchmark
   return BENCHMARK_FIELD_MAP[timePeriod];
 }
 
+/**
+ * Level with the benchmark, within this much.
+ *
+ * Exact equality never happens with returns carried to four decimals, so
+ * "matching the index" needs a band. A quarter of a percentage point over any
+ * window these baskets report is noise, not stock selection.
+ */
+export const NEUTRAL_BAND_PCT = 0.25;
+
 export function computePerformanceStatus(
   basketReturn: number | null,
   benchmarkReturn: number | null,
-): "outperforming" | "underperforming" {
-  if (basketReturn == null || benchmarkReturn == null) return "underperforming";
-  return basketReturn > benchmarkReturn ? "outperforming" : "underperforming";
+): "outperforming" | "underperforming" | "neutral" {
+  // No comparison is not a bad result. Callers that can tell the difference
+  // use the `benchmarked` flag; this is the safe reading for those that cannot.
+  if (basketReturn == null || benchmarkReturn == null) return "neutral";
+  const difference = basketReturn - benchmarkReturn;
+  if (Math.abs(difference) <= NEUTRAL_BAND_PCT) return "neutral";
+  return difference > 0 ? "outperforming" : "underperforming";
 }
 
 export function computeStoredPerformanceStatus(
@@ -125,8 +138,8 @@ export function computeStoredPerformanceStatus(
     FinuerBasketPerformance,
     "sinceLaunchReturn" | "benchmarkSinceLaunch"
   > | null,
-): "outperforming" | "underperforming" {
-  if (!performance) return "underperforming";
+): "outperforming" | "underperforming" | "neutral" {
+  if (!performance) return "neutral";
   return computePerformanceStatus(
     toNumber(performance.sinceLaunchReturn),
     toNumber(performance.benchmarkSinceLaunch),
@@ -199,7 +212,7 @@ export function serializePerformance(
       benchmarkSinceLaunch: null,
       basketReturn: null,
       benchmarkReturn: null,
-      performanceStatus: "underperforming" as const,
+      performanceStatus: "neutral" as const,
       /*
        * Whether there is anything to compare against at all.
        *
@@ -249,6 +262,18 @@ export function serializePerformance(
     basketReturn,
     benchmarkReturn,
     performanceStatus,
+    /*
+     * The headline difference, in percentage points, since inception.
+     *
+     * Not the selected window's: the windows are bounded by the basket's own
+     * life now, so a young basket has none of the longer ones and the headline
+     * would read "—" on a basket that is plainly ahead. Cumulative is the one
+     * comparison every basket has from its first session.
+     */
+    cumulativeExcess:
+      sinceLaunch != null && benchmarkSince != null
+        ? Math.round((sinceLaunch - benchmarkSince) * 100) / 100
+        : null,
     benchmarked: benchmarkSince != null,
     storedPerformanceStatus: performance.performanceStatus,
   };

@@ -39,6 +39,8 @@ type PerformanceDetail = FinuerBasketCardData["performance"] & {
   benchmarkThreeYear: number | null;
   benchmarkFiveYear: number | null;
   benchmarkSinceLaunch: number | null;
+  /** Basket minus benchmark since inception, in percentage points. */
+  cumulativeExcess: number | null;
 };
 
 type BasketDetail = Omit<FinuerBasketCardData, "performance"> & {
@@ -239,12 +241,17 @@ export default function UserFinuerBasketDetailClient() {
             <div className="user-page-card" style={{ padding: 14 }}>
               <p
                 style={{ margin: 0, fontSize: 11, color: "var(--text-muted)" }}
-                title="Basket return minus benchmark return, before any risk adjustment."
+                title="Basket return minus benchmark return since the basket was created, in percentage points."
               >
-                Excess (1Y)
+                vs benchmark
               </p>
+              {/* Percentage points, and said so: +24% against +18% is "ahead by
+                  6 points", not "6% better". Measured since inception, the one
+                  comparison every basket has. */}
               <p style={{ margin: "4px 0 0", fontSize: 18, fontWeight: 800 }}>
-                {p.excessReturn != null ? formatReturnPct(p.excessReturn) : "—"}
+                {p.cumulativeExcess == null
+                  ? "—"
+                  : `${p.cumulativeExcess > 0 ? "+" : ""}${p.cumulativeExcess.toFixed(2)} pts`}
               </p>
             </div>
             {/* Risk-adjusted, so it only appears when beta was measurable. */}

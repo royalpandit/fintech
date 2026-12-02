@@ -235,37 +235,84 @@ export type YahooIndex = {
  * Returns [] rather than throwing — an admin typing into a search box should
  * get "nothing found", not a failed page.
  */
-export async function searchYahooIndices(query: string): Promise<YahooIndex[]> {
+type YahooSearchQuote = {
+  symbol?: string;
+  shortname?: string;
+  longname?: string;
+  exchDisp?: string;
+  quoteType?: string;
+};
+
+async function searchYahoo(query: string): Promise<YahooSearchQuote[]> {
   const q = query.trim();
   if (q.length < 2) return [];
-
   try {
-    const data = await fetchJson<{
-      quotes?: {
-        symbol?: string;
-        shortname?: string;
-        longname?: string;
-        exchDisp?: string;
-        quoteType?: string;
-      }[];
-    }>(
+    const data = await fetchJson<{ quotes?: YahooSearchQuote[] }>(
       `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}` +
         "&quotesCount=12&newsCount=0&enableFuzzyQuery=false",
       { headers: HEADERS, timeoutMs: 8_000 },
     );
-
-    const out: YahooIndex[] = [];
-    for (const row of data.quotes ?? []) {
-      if (row.quoteType !== "INDEX") continue;
-      const symbol = row.symbol?.trim();
-      const name = (row.shortname || row.longname)?.trim();
-      if (!symbol || !name) continue;
-      out.push({ symbol, name, exchange: row.exchDisp?.trim() || "" });
-    }
-    return out;
+    return data.quotes ?? [];
   } catch {
+    // Someone is typing into a search box; "nothing found" is the right answer
+    // to a failed request, not an error page.
     return [];
   }
+}
+
+export async function searchYahooIndices(query: string): Promise<YahooIndex[]> {
+  const out: YahooIndex[] = [];
+  for (const row of await searchYahoo(query)) {
+    if (row.quoteType !== "INDEX") continue;
+    const symbol = row.symbol?.trim();
+    const name = (row.shortname || row.longname)?.trim();
+    if (!symbol || !name) continue;
+    out.push({ symbol, name, exchange: row.exchDisp?.trim() || "" });
+  }
+  return out;
+}
+
+export type YahooEquity = {
+  /** The bare ticker a basket stores, e.g. "RELIANCE". */
+  symbol: string;
+  name: string;
+  /** NSE or BSE, derived from the suffix rather than Yahoo's display label. */
+  exchange: "NSE" | "BSE";
+};
+
+/**
+ * Indian equities matching a query, from the feed the baskets are priced on.
+ *
+ * The basket's returns are computed from Yahoo candles, so a holding picked
+ * from any other list is a holding that may quietly price at nothing: the
+ * series comes back empty, the stock is dropped from every day of the
+ * comparison, and the basket silently reports on the rest. Searching the same
+ * source the maths uses is what stops that at the point of choosing.
+ *
+ * ".NS" and ".BO" decide the exchange — Yahoo's own label says "Bombay" for one
+ * and "NSE" for the other, and the suffix is what the resolver understands.
+ */
+export async function searchYahooEquities(query: string): Promise<YahooEquity[]> {
+  const out: YahooEquity[] = [];
+  const seen = new Set<string>();
+
+  for (const row of await searchYahoo(query)) {
+    if (row.quoteType !== "EQUITY") continue;
+    const yahooSymbol = row.symbol?.trim().toUpperCase() ?? "";
+    const match = /^(.+)\.(NS|BO)$/.exec(yahooSymbol);
+    if (!match) continue;
+
+    const symbol = match[1]!;
+    const exchange = match[2] === "BO" ? "BSE" : "NSE";
+    const name = (row.shortname || row.longname)?.trim();
+    if (!name) continue;
+
+    const key = `${exchange}:${symbol}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ symbol, name, exchange });
+  }
+  return out;
 }
 
 /* -- Historical candles -------------------------------------------------- */

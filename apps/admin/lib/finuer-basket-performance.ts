@@ -430,6 +430,52 @@ async function benchmarkReturns(
 }
 
 
+/**
+ * A window's return, measured inside the basket's own life.
+ *
+ * The windows used to be computed from the holdings' price history, which
+ * reaches back years before the basket existed: a basket three months old
+ * published a five-year return, and that number belonged to the stocks, not to
+ * anything Finuer had picked. A new basket has no track record, and saying so
+ * is the honest answer — so a window is null until the basket has actually run
+ * that long.
+ *
+ * Both points come from the since-inception series, so the window return is the
+ * growth between them: (1 + now) / (1 + then) - 1.
+ */
+function windowFromSeries(
+  rows: DailyComparisonRow[],
+  days: number,
+  pick: (row: DailyComparisonRow) => number | null,
+): number | null {
+  const points = rows.filter((r) => pick(r) != null);
+  if (points.length < 2) return null;
+
+  const latest = points[points.length - 1]!;
+  const target = new Date(`${latest.day}T00:00:00.000Z`);
+  target.setUTCDate(target.getUTCDate() - days);
+  const targetDay = target.toISOString().slice(0, 10);
+
+  /*
+   * A week of slack at the boundary, in the direction that helps.
+   *
+   * A basket created on 3 September has 89 days of history when its 90-day
+   * window wants one that starts on the 2nd, and refusing on a one-day miss
+   * publishes nothing for a basket that has plainly run the quarter. So the
+   * series may start up to a week AFTER the target — subtracting the week
+   * instead, as this first did, rejected every window the basket had only just
+   * grown into, which is how a three-month-old basket reported no 3M at all.
+   */
+  const slack = new Date(`${targetDay}T00:00:00.000Z`);
+  slack.setUTCDate(slack.getUTCDate() + 7);
+  if (points[0]!.day > slack.toISOString().slice(0, 10)) return null;
+
+  const base = points.find((r) => r.day >= targetDay) ?? points[0]!;
+  const from = pick(base)!;
+  const to = pick(latest)!;
+  return round4(((1 + to / 100) / (1 + from / 100) - 1) * 100);
+}
+
 export async function recalculateBasketPerformance(basketId: number) {
   const basket = await prisma.finuerBasket.findUnique({
     where: { id: basketId },
@@ -509,23 +555,37 @@ export async function recalculateBasketPerformance(basketId: number) {
   // not overlap enough for the regression to mean anything.
   const beta = computeBeta(basketSeries, benchSeries);
 
-  const oneMonthReturn = b.oneMonth ?? null;
-  const threeMonthReturn = b.threeMonth ?? null;
-  const sixMonthReturn = b.sixMonth ?? null;
-  const oneYearReturn = b.oneYear ?? null;
-  const threeYearReturn = b.threeYear ?? null;
-  const fiveYearReturn = b.fiveYear ?? null;
+  /*
+   * Every window is the basket's own, not the holdings'.
+   *
+   * b.oneMonth and friends are still computed above — they price the holdings
+   * over that window regardless of when the basket was created — but they are
+   * no longer what is published. A basket younger than the window reports
+   * nothing for it, which is what "we don't have historical performance for a
+   * newly created basket yet" means in a column.
+   */
+  const basketWindow = (days: number) => windowFromSeries(dailyRows, days, (r) => r.basketReturnPct);
+  const benchWindow = (days: number) => windowFromSeries(dailyRows, days, (r) => r.benchmarkReturnPct);
+
+  const oneMonthReturn = basketWindow(PERIOD_DAYS.oneMonth);
+  const threeMonthReturn = basketWindow(PERIOD_DAYS.threeMonth);
+  const sixMonthReturn = basketWindow(PERIOD_DAYS.sixMonth);
+  const oneYearReturn = basketWindow(PERIOD_DAYS.oneYear);
+  const threeYearReturn = basketWindow(PERIOD_DAYS.threeYear);
+  const fiveYearReturn = basketWindow(PERIOD_DAYS.fiveYear);
   // Since launch now means since the basket was created, which is what it
   // sounds like. The entry-price reading is the fallback for a basket whose
   // holdings have no series at all.
   const sinceLaunchReturn = latest?.basketReturnPct ?? b.since_launch ?? null;
 
-  const benchmarkOneMonth = bm.oneMonth ?? null;
-  const benchmarkThreeMonth = bm.threeMonth ?? null;
-  const benchmarkSixMonth = bm.sixMonth ?? null;
-  const benchmarkOneYear = bm.oneYear ?? null;
-  const benchmarkThreeYear = bm.threeYear ?? null;
-  const benchmarkFiveYear = bm.fiveYear ?? null;
+  // The index over the same windows and the same days, so a row compares like
+  // with like — it is measured from the basket's inception too.
+  const benchmarkOneMonth = benchWindow(PERIOD_DAYS.oneMonth);
+  const benchmarkThreeMonth = benchWindow(PERIOD_DAYS.threeMonth);
+  const benchmarkSixMonth = benchWindow(PERIOD_DAYS.sixMonth);
+  const benchmarkOneYear = benchWindow(PERIOD_DAYS.oneYear);
+  const benchmarkThreeYear = benchWindow(PERIOD_DAYS.threeYear);
+  const benchmarkFiveYear = benchWindow(PERIOD_DAYS.fiveYear);
   const benchmarkSinceLaunch = latest?.benchmarkReturnPct ?? null;
 
   /*

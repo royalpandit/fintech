@@ -2370,6 +2370,10 @@ enum FinuerBasketRequiredPlan {
 enum FinuerPerformanceStatus {
   outperforming
   underperforming
+  /// Level with the benchmark. Two values could not say this: a basket matching
+  /// its index was published as "underperforming", and so was one with no
+  /// benchmark at all.
+  neutral
 
   @@map("finuer_performance_status")
 }

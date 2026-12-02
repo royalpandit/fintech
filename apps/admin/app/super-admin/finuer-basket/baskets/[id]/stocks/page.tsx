@@ -21,8 +21,8 @@ type SearchResult = {
   exchange: string;
   tradingSymbol: string;
   symbolName: string;
-  instrumentType: string;
-  token: string;
+  /** Live price from the same feed the basket's returns are computed on. */
+  price: number | null;
 };
 
 type Basket = {
@@ -56,8 +56,17 @@ export default function BasketStocksAdminPage() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
 
-  // Stock search (AngelOne) so the admin can look a stock up instead of typing
-  // symbol/name/exchange by hand.
+  /*
+   * Stock search, against the feed the basket is actually priced on.
+   *
+   * This searched the Angel scrip master, which lists what this app can quote
+   * rather than what Yahoo carries a daily series for — and the series is what
+   * every number on a basket is built from. A holding picked from the other
+   * list can price at nothing: dropped from every day of the comparison, with
+   * the basket quietly reporting on the weights that remain. The result now
+   * carries the live price, so the number the basket starts from is visible at
+   * the moment of choosing.
+   */
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -65,7 +74,7 @@ export default function BasketStocksAdminPage() {
 
   useEffect(() => {
     const query = search.trim();
-    if (query.length < 1) {
+    if (query.length < 2) {
       setResults([]);
       setSearching(false);
       return;
@@ -74,8 +83,8 @@ export default function BasketStocksAdminPage() {
     const t = setTimeout(async () => {
       try {
         const res = await fetch(
-          `/api/v1/market/search?q=${encodeURIComponent(query)}&exchange=ALL`,
-          { cache: "no-store" },
+          `/api/v1/admin/baskets/stock-search?q=${encodeURIComponent(query)}`,
+          { cache: "no-store", credentials: "include" },
         );
         const json = await res.json();
         setResults(json.ok === false ? [] : (json.data ?? []));
@@ -365,7 +374,7 @@ export default function BasketStocksAdminPage() {
                   )}
                   {results.map((r) => (
                     <button
-                      key={`${r.exchange}-${r.token}`}
+                      key={`${r.exchange}-${r.tradingSymbol}`}
                       type="button"
                       onClick={() => pickResult(r)}
                       style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderBottom: "1px solid var(--border)", background: "none", cursor: "pointer", padding: "10px 14px" }}
@@ -374,6 +383,12 @@ export default function BasketStocksAdminPage() {
                         <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>{r.tradingSymbol}</span>
                         <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 7px", borderRadius: 999, background: "var(--surface-2)", color: "var(--text-muted)" }}>
                           {r.exchange}
+                        </span>
+                        {/* The one result worth flagging: a real listing the
+                            price feed has nothing for would contribute nothing
+                            to the basket. */}
+                        <span style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 600, color: r.price == null ? "#ef4444" : "var(--text)" }}>
+                          {r.price == null ? "no price" : `₹${r.price.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}
                         </span>
                       </div>
                       {r.symbolName && (
