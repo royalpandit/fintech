@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { verifyExchangeTicker } from "@/lib/professional-verification";
+import { isSebiRegistrationType, lookupSebiRegistration, namesAgree, sebiCategoryLabel } from "@/lib/sebi-register";
 import { err, parseBody } from "@/lib/api-helpers";
 import { createSession, signAccessToken } from "@/lib/auth";
 import {
@@ -135,6 +136,53 @@ export async function POST(req: NextRequest) {
       if (credentialError) {
         warn("rejected: invalid professional credentials", { professionalType });
         return err(credentialError);
+      }
+
+      /*
+       * SEBI's register, checked for the registrations that are on it.
+       *
+       * The four SEBI categories — and a firm or wealth manager registered
+       * under one of them — are looked up by number on SEBI's own search. A
+       * number that register does not hold is rejected here rather than sitting
+       * in the review queue looking plausible.
+       *
+       * The registered name comes back with it and is kept beside what the
+       * applicant typed. The two are compared but never used to reject: a
+       * registrant writes "1FC Securities" on a form and "1FC SECURITIES
+       * PRIVATE LIMITED" on the register, and an individual adviser may be
+       * registered under a firm name. The reviewer sees both and decides.
+       *
+       * When SEBI is unreachable the application goes through to the same
+       * review as before. An outage is not evidence against an applicant.
+       */
+      const sebiType = isSebiRegistrationType(professionalType)
+        ? professionalType
+        : (professionalType === "advisory_firm" || professionalType === "wealth_manager") &&
+            isSebiRegistrationType(verificationDetails.regulatoryType)
+          ? verificationDetails.regulatoryType
+          : null;
+
+      if (sebiType) {
+        const lookup = await lookupSebiRegistration(sebiType, sebiRegistrationNo);
+        if (lookup.status === "not_found") {
+          warn("rejected: registration not on the SEBI register", {
+            professionalType,
+            sebiType,
+          });
+          return err(
+            `SEBI's ${sebiCategoryLabel(sebiType)} register has no registration ${sebiRegistrationNo}. Check the number exactly as SEBI issued it.`,
+          );
+        }
+        verificationDetails.sebiCheck = lookup.status;
+        if (lookup.status === "matched") {
+          verificationDetails.sebiRegisteredName = lookup.registeredName;
+          verificationDetails.sebiNameMatch = namesAgree(
+            lookup.registeredName,
+            verificationDetails.entityName ?? "",
+          )
+            ? "yes"
+            : "no";
+        }
       }
 
       /*
