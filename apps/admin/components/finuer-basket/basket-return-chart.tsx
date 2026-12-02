@@ -319,7 +319,12 @@ export default function BasketReturnChart({
             )}
           </span>
         ) : (
-          <span>{points.length} sessions since creation · hover for any day</span>
+          <span>
+            {/* Named explicitly: the series only admits sessions whose close is
+                final, so during market hours it ends at yesterday. */}
+            {points.length} settled sessions since creation · as of {fmtDay(last.date)} · hover for
+            any day
+          </span>
         )}
       </div>
     </div>

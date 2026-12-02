@@ -2,6 +2,7 @@
 import { getYahooCandles } from "@/lib/yahoo-quote";
 import type { Candle } from "@/lib/angelone-types";
 import { computePerformanceStatus, toNumber } from "@/lib/finuer-basket";
+import { lastSettledIstSessionDay } from "@/lib/nse-market-time";
 import { prisma } from "@/lib/prisma";
 
 type StockRow = Pick<
@@ -254,6 +255,14 @@ export type DailyComparisonRow = {
  * added — is left out of that day and the remaining weights are renormalised,
  * rather than carried forward at a stale close. Carrying forward reads as a 0%
  * move for that stock and quietly drags the whole basket toward flat.
+ *
+ * Only settled sessions are admitted. The feed's last daily bar is the live
+ * session while the market is open, so a recalculation at 11am would otherwise
+ * write an intraday figure as that day's return and the next run would
+ * overwrite it with a different one. The scheduled job runs after the close and
+ * is unaffected; this is what keeps a manual recalculation honest too — and it
+ * caps both series at the same date, so an Indian basket is never compared
+ * against a foreign index's half-finished day.
  */
 export function buildDailyComparison(
   loaded: LoadedHolding[],
@@ -262,6 +271,7 @@ export function buildDailyComparison(
   stockStartDays: Map<string, string>,
 ): { rows: DailyComparisonRow[]; baselines: Map<string, Baseline> } {
   const startDay = isoDay(createdAt);
+  const cutoffDay = lastSettledIstSessionDay();
   const baselines = new Map<string, Baseline>();
 
   for (const row of loaded) {
@@ -283,10 +293,12 @@ export function buildDailyComparison(
   for (const row of loaded) {
     for (const c of row.series.candles) {
       const day = c.timestamp.slice(0, 10);
-      if (day >= startDay) days.add(day);
+      if (day >= startDay && day <= cutoffDay) days.add(day);
     }
   }
-  for (const day of benchByDay.keys()) if (day >= startDay) days.add(day);
+  for (const day of benchByDay.keys()) {
+    if (day >= startDay && day <= cutoffDay) days.add(day);
+  }
 
   const closesByDay = loaded.map((row) => ({
     key: row.stock.symbol.toUpperCase(),

@@ -169,6 +169,29 @@ export function nseLiveCandleOpenUnix(
   return istWallToUnixSec(year, month, day, bh, bm);
 }
 
+/**
+ * The most recent trading day whose close is final, as an IST calendar date.
+ *
+ * "End of day" has to mean something exact, or a comparison computed at 11am
+ * quietly uses a half-finished session: Yahoo's last daily bar IS the live
+ * session once trading opens, and its close is simply the current level. A
+ * basket recalculated mid-session would therefore record an intraday figure as
+ * that day's return, and the next run would overwrite it with a different one.
+ *
+ * Fifteen minutes past the 15:30 close before today counts — the final print
+ * takes a moment to reach the feed. Weekends and holidays need no special case:
+ * there are no bars on those dates to admit in the first place.
+ */
+export function lastSettledIstSessionDay(nowMs = Date.now()): string {
+  const p = getIstParts(nowMs);
+  const settleMin = NSE_SESSION_CLOSE.hour * 60 + NSE_SESSION_CLOSE.minute + 15;
+  if (p.hour * 60 + p.minute >= settleMin) {
+    return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+  }
+  const y = getIstParts(nowMs - 86_400_000);
+  return `${y.year}-${pad2(y.month)}-${pad2(y.day)}`;
+}
+
 /** Anything the chart prints, always read in IST rather than the viewer's zone. */
 function istLabel(sec: number, opts: Intl.DateTimeFormatOptions): string {
   return new Date(sec * 1000).toLocaleString("en-IN", { timeZone: NSE_TIMEZONE, ...opts });

@@ -58,15 +58,21 @@ export function yahooTickerFor(symbol: string, exchange: string): string | null 
   if (index) return index;
 
   /*
-   * A caret ticker is already a Yahoo index symbol, so it is used as given.
+   * A symbol that is already a Yahoo ticker is used as given.
    *
    * The table above only covers the handful of Indian indices this app quotes
    * itself, and a basket benchmark can be any index — ^GSPC, ^NDX, ^NSEMDCP50.
    * Extending the table by guessing was the alternative and it does not work:
-   * ^CNXMIDCAP and ^CRSMID both read like Nifty tickers and both 404. A caret
-   * cannot be an NSE cash ticker, so there is nothing here to confuse it with.
+   * ^CNXMIDCAP and ^CRSMID both read like Nifty tickers and both 404. These now
+   * come from Yahoo's own index search instead, which returns them in Yahoo's
+   * spelling — including NIFTY_MIDCAP_100.NS and SNSX50.BO.
+   *
+   * Two shapes qualify: a leading caret, and a suffixed ticker carrying a dot.
+   * Neither can be a plain NSE cash symbol — those are letters, digits, "&" and
+   * "-" — so there is nothing here to confuse them with.
    */
-  if (/^\^[A-Z0-9.-]+$/.test(sym)) return sym;
+  if (/^\^[A-Z0-9._-]+$/.test(sym)) return sym;
+  if (/^[A-Z0-9][A-Z0-9_-]*\.[A-Z]{1,3}$/.test(sym)) return sym;
   // An index we have no mapping for: a ".NS" guess would resolve to something
   // else entirely, so return nothing.
   if (exch === "IDX_I") return null;
@@ -201,6 +207,65 @@ export async function getYahooQuotes(
   }
   if (!out.length) throw new Error("Yahoo returned no usable quotes");
   return out;
+}
+
+/* -- Index search --------------------------------------------------------- */
+
+export type YahooIndex = {
+  /** The Yahoo ticker, e.g. "^NSEI". */
+  symbol: string;
+  /** Yahoo's own name for it, e.g. "NIFTY 50". */
+  name: string;
+  /** Yahoo's exchange label, e.g. "NSE" — for display, not for resolution. */
+  exchange: string;
+};
+
+/**
+ * Indices matching a query, from Yahoo's own search.
+ *
+ * Benchmarks used to be typed in by hand, name and ticker both, which is two
+ * ways to be wrong: a name nobody can price and a ticker that looks plausible
+ * and 404s. ^CNXMIDCAP and ^CRSMID both read like Nifty tickers and neither
+ * exists; the search finds ^CRSLDX for "Nifty 500" and NIFTY_MIDCAP_100.NS for
+ * the midcaps, which no amount of guessing would have produced.
+ *
+ * Filtered to quoteType INDEX: the same endpoint returns equities, funds and
+ * currencies, and a basket is benchmarked against an index.
+ *
+ * Returns [] rather than throwing — an admin typing into a search box should
+ * get "nothing found", not a failed page.
+ */
+export async function searchYahooIndices(query: string): Promise<YahooIndex[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+
+  try {
+    const data = await fetchJson<{
+      quotes?: {
+        symbol?: string;
+        shortname?: string;
+        longname?: string;
+        exchDisp?: string;
+        quoteType?: string;
+      }[];
+    }>(
+      `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}` +
+        "&quotesCount=12&newsCount=0&enableFuzzyQuery=false",
+      { headers: HEADERS, timeoutMs: 8_000 },
+    );
+
+    const out: YahooIndex[] = [];
+    for (const row of data.quotes ?? []) {
+      if (row.quoteType !== "INDEX") continue;
+      const symbol = row.symbol?.trim();
+      const name = (row.shortname || row.longname)?.trim();
+      if (!symbol || !name) continue;
+      out.push({ symbol, name, exchange: row.exchDisp?.trim() || "" });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 /* -- Historical candles -------------------------------------------------- */

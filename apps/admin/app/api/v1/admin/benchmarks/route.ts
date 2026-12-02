@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { serializeBenchmark } from "@/lib/finuer-basket";
 import { finuerBasketRepository } from "@/lib/finuer-basket-repository";
+import { benchmarkQuotes } from "@/lib/finuer-benchmark-quote";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,18 @@ export async function GET(req: NextRequest) {
   if (!auth) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
 
   const benchmarks = await finuerBasketRepository.listBenchmarks();
-  return NextResponse.json({ ok: true, data: benchmarks.map(serializeBenchmark) });
+  // The live level of each index, from the feed the comparison is computed
+  // from. It is the cheapest proof that a saved ticker resolves to anything.
+  const quotes = await benchmarkQuotes(benchmarks);
+
+  return NextResponse.json({
+    ok: true,
+    data: benchmarks.map((b) => ({
+      ...serializeBenchmark(b),
+      price: quotes.get(b.id)?.price ?? null,
+      changePct: quotes.get(b.id)?.changePct ?? null,
+    })),
+  });
 }
 
 /** POST /api/v1/admin/benchmarks */
