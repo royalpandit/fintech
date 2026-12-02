@@ -10,7 +10,8 @@ import PaperTradeForm from "@/components/paper/paper-trade-form";
 import PaperPortfolioSection from "@/components/paper/paper-portfolio-section";
 import DonutChart from "@/components/advisor-ui/donut-chart";
 import { loadPortfolioOverview } from "@/lib/portfolio-overview";
-import { computeFinuerScore, FREE_BALANCE_CAP, UNLOCK_SCORE } from "@/lib/finuer-score";
+import { computeFinuerScore } from "@/lib/finuer-score";
+import { PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,9 @@ export default async function UserVirtualTradingPage({
   // Deep-linked from the Buy/Sell shortcuts in Markets and the Watchlist.
   const presetSymbol = (searchParams?.symbol ?? "").trim().toUpperCase();
   const presetSide = searchParams?.side === "sell" ? "sell" : "buy";
+
+  // The paper-balance ceiling comes from the plan, not from the score.
+  const { isPro, limits: planLimits } = await userPlanLimits(auth.userId, auth.role);
 
   const [wallet, finuer, overview] = await Promise.all([
     prisma.virtualWallet.findUnique({ where: { userId: auth.userId } }),
@@ -88,10 +92,9 @@ export default async function UserVirtualTradingPage({
         <WalletActions
           hasWallet={Boolean(wallet)}
           balance={Number(wallet?.balance ?? 0)}
-          score={finuer.score}
-          unlocked={finuer.unlocked}
-          freeCap={FREE_BALANCE_CAP}
-          unlockScore={UNLOCK_SCORE}
+          cap={planLimits.paperBalanceCap}
+          isPro={isPro}
+          proCap={PRO_LIMITS.paperBalanceCap}
         />
         <article
           style={{

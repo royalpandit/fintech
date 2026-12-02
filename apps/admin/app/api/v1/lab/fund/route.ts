@@ -2,12 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, err, parseBody } from "@/lib/api-helpers";
 import { requireAuth } from "@/lib/auth";
-import {
-  computeFinuerScore,
-  FREE_BALANCE_CAP,
-  MAX_BALANCE_CAP,
-  UNLOCK_SCORE,
-} from "@/lib/finuer-score";
+import { formatInr, PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -22,23 +17,27 @@ export async function POST(req: NextRequest) {
 
   const newBalance = Number(wallet.balance) + amount;
 
-  // Hard ceiling for everyone.
-  if (newBalance > MAX_BALANCE_CAP) {
-    return err(`Maximum paper balance is ₹${MAX_BALANCE_CAP.toLocaleString("en-IN")}.`);
-  }
-
-  // Beyond the free cap, the user must have earned the Finuer score benchmark
-  // through posting and interacting on the platform.
-  if (newBalance > FREE_BALANCE_CAP) {
-    const { score, unlocked } = await computeFinuerScore(auth.userId);
-    if (!unlocked) {
-      return err(
-        `You can hold up to ₹${FREE_BALANCE_CAP.toLocaleString("en-IN")} for now. ` +
-          `Reach a Finuer score of ${UNLOCK_SCORE} (you're at ${score}) by posting and ` +
-          `interacting on Finuer to unlock a higher balance.`,
-        403,
-      );
-    }
+  /*
+   * The ceiling is the plan's: ₹5 lakh on Basic, ₹20 lakh on Pro.
+   *
+   * It used to be the Finuer score — earn 100 points by posting and
+   * interacting, then top up to ₹1 crore — which is a different product from
+   * the one the plan page sells. The score still exists and still measures
+   * activity; it no longer decides how much paper money someone may hold.
+   *
+   * This bounds top-ups, not balances already held. A wallet that passed the
+   * old score gate and sits above the new cap keeps what it has and simply
+   * cannot add to it.
+   */
+  const { isPro, limits } = await userPlanLimits(auth.userId, auth.role);
+  if (newBalance > limits.paperBalanceCap) {
+    return err(
+      isPro
+        ? `Finuer Pro allows a paper balance up to ${formatInr(limits.paperBalanceCap)}.`
+        : `Finuer Basic allows a paper balance up to ${formatInr(limits.paperBalanceCap)}. ` +
+          `Upgrade to Finuer Pro for ${formatInr(PRO_LIMITS.paperBalanceCap)}.`,
+      403,
+    );
   }
 
   const updated = await prisma.virtualWallet.update({

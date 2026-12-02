@@ -8,10 +8,11 @@ const PRESETS = [50_000, 1_00_000, 5_00_000, 10_00_000];
 type Props = {
   hasWallet: boolean;
   balance: number;
-  score: number;
-  unlocked: boolean;
-  freeCap: number;
-  unlockScore: number;
+  /** This plan's paper-balance ceiling, in rupees. */
+  cap: number;
+  isPro: boolean;
+  /** Pro's ceiling, quoted to Basic users as the alternative. */
+  proCap: number;
 };
 
 function formatINR(n: number) {
@@ -21,10 +22,9 @@ function formatINR(n: number) {
 export default function WalletActions({
   hasWallet,
   balance,
-  score,
-  unlocked,
-  freeCap,
-  unlockScore,
+  cap,
+  isPro,
+  proCap,
 }: Props) {
   const router = useRouter();
   const [amount, setAmount] = useState("100000");
@@ -76,7 +76,7 @@ export default function WalletActions({
     try {
       const data = await ensureWallet();
       setSuccess(
-        `Paper wallet ready with ${formatINR(data.virtual_balance ?? freeCap)} starting balance.`,
+        `Paper wallet ready with ${formatINR(data.virtual_balance ?? cap)} starting balance.`,
       );
       router.refresh();
     } catch (e) {
@@ -113,7 +113,7 @@ export default function WalletActions({
       <p style={{ margin: "0 0 16px", fontSize: 12, color: "var(--text-muted)" }}>
         {hasWallet
           ? `Current balance: ${formatINR(balance)}. Top up for more paper trades.`
-          : `Start with ${formatINR(freeCap)} demo balance — no real money.`}
+          : `Start with ${formatINR(cap)} demo balance — no real money.`}
       </p>
 
       {!hasWallet ? (
@@ -134,7 +134,7 @@ export default function WalletActions({
             opacity: loading ? 0.7 : 1,
           }}
         >
-          {loading ? "Creating…" : `Create wallet (${formatINR(freeCap)})`}
+          {loading ? "Creating…" : `Create wallet (${formatINR(cap)})`}
         </button>
       ) : (
         <>
@@ -150,14 +150,22 @@ export default function WalletActions({
           />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "10px 0 10px" }}>
             {PRESETS.map((p) => {
-              const exceedsCap = !unlocked && balance + p > freeCap;
+              // The ceiling is the plan's, so a preset that would cross it is
+              // shown as unavailable rather than failing on submit.
+              const exceedsCap = balance + p > cap;
               return (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setAmount(String(p))}
                   disabled={exceedsCap}
-                  title={exceedsCap ? `Reach Finuer score ${unlockScore} to unlock` : undefined}
+                  title={
+                    exceedsCap
+                      ? isPro
+                        ? `Finuer Pro allows up to ${formatINR(cap)}`
+                        : `Finuer Basic allows up to ${formatINR(cap)} — Pro allows ${formatINR(proCap)}`
+                      : undefined
+                  }
                   style={{
                     padding: "6px 12px",
                     borderRadius: 8,
@@ -176,13 +184,18 @@ export default function WalletActions({
             })}
           </div>
 
-          {!unlocked && (
-            <p style={{ margin: "0 0 14px", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              Balance is capped at <strong>{formatINR(freeCap)}</strong> until you reach a Finuer
-              score of <strong>{unlockScore}</strong> (you&apos;re at <strong>{score}</strong>). Post
-              and interact on Finuer to unlock higher balances.
-            </p>
-          )}
+          <p style={{ margin: "0 0 14px", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            {isPro ? (
+              <>
+                Finuer Pro allows a paper balance up to <strong>{formatINR(cap)}</strong>.
+              </>
+            ) : (
+              <>
+                Finuer Basic allows up to <strong>{formatINR(cap)}</strong>. Finuer Pro allows{" "}
+                <strong>{formatINR(proCap)}</strong>.
+              </>
+            )}
+          </p>
           <button
             type="button"
             onClick={addFunds}

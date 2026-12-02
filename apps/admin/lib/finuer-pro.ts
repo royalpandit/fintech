@@ -46,13 +46,28 @@ type PlanRow = {
 // ─── Code defaults (seed + fallback) ─────────────────────────────────────────
 
 export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
+  /*
+   * The bullets are the limits, written out.
+   *
+   * They used to be a loose description — "Public Finuer Baskets, Markets
+   * overview, Community feed" — while the code enforced different numbers, or
+   * none at all. Every figure below is the one in lib/plan-limits.ts, so the
+   * pricing page and the 403 message cannot disagree.
+   */
   {
     id: "free",
-    label: "Free",
+    label: "Finuer Basic",
     tagline: "Everything you need to get started",
     priceInr: 0,
     durationDays: null,
-    features: ["Public Finuer Baskets", "Markets overview", "Community feed"],
+    features: [
+      "Unlimited posts and communities to join",
+      "1 community of your own",
+      "3 AI agent queries a month",
+      "Free Finuer Baskets",
+      "₹5 lakh paper-trading balance",
+      "Markets, watchlists, stocks and crypto",
+    ],
     unlocksPremiumBaskets: false,
     isPurchasable: false,
     badge: null,
@@ -65,10 +80,12 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
     priceInr: 499,
     durationDays: 30,
     features: [
-      "Everything in Free",
-      "Premium Finuer Baskets (full holdings & returns)",
-      "Pro-only competitions",
-      "Priority support",
+      "Everything in Finuer Basic",
+      "Premium Finuer Baskets — full holdings and returns",
+      "Up to 5 communities of your own",
+      "99 AI agent queries a month",
+      "₹20 lakh paper-trading balance",
+      "Pro-only competitions and priority support",
     ],
     unlocksPremiumBaskets: true,
     isPurchasable: true,
@@ -84,8 +101,9 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
     features: [
       "Everything in Pro Monthly",
       "2 months free vs monthly",
-      "Premium Finuer Baskets",
-      "Pro-only competitions",
+      "Premium Finuer Baskets — full holdings and returns",
+      "Up to 5 communities, 99 AI queries a month",
+      "₹20 lakh paper-trading balance",
     ],
     unlocksPremiumBaskets: true,
     isPurchasable: true,

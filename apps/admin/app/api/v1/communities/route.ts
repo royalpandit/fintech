@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, err, parseBody } from "@/lib/api-helpers";
 import { requireAuth } from "@/lib/auth";
+import { PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
 import {
   communityInclude,
   serializeCommunity,
@@ -88,6 +89,30 @@ export async function POST(req: NextRequest) {
 
     const name = body.name?.trim();
     if (!name || name.length < 3) return err("Community name must be at least 3 characters");
+
+    /*
+     * How many communities this plan may own.
+     *
+     * Joining stays unlimited on both plans — this counts only the ones the
+     * user created. There was no limit at all before, while the plan page sold
+     * "1" against "up to 5", so the difference people were paying for did not
+     * exist.
+     *
+     * Deleted communities do not count: a user who cleans up after a false
+     * start should get that slot back.
+     */
+    const { isPro, limits } = await userPlanLimits(auth.userId, auth.role);
+    const owned = await prisma.group.count({
+      where: { createdBy: auth.userId, deletedAt: null },
+    });
+    if (owned >= limits.communitiesOwned) {
+      return err(
+        isPro
+          ? `Finuer Pro includes up to ${limits.communitiesOwned} communities, and you have ${owned}. Delete one to create another.`
+          : `Finuer Basic includes ${limits.communitiesOwned} community. Upgrade to Finuer Pro for up to ${PRO_LIMITS.communitiesOwned}.`,
+        403,
+      );
+    }
 
     const communityType = body.communityType === "private" ? "private" : "public";
     const slug = await uniqueSlug(name);

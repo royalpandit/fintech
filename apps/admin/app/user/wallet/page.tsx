@@ -11,11 +11,8 @@ import {
   lastPricesFromTrades,
   type VirtualTradeRow,
 } from "@/lib/virtual-trading";
-import {
-  computeFinuerScore,
-  FREE_BALANCE_CAP,
-  UNLOCK_SCORE,
-} from "@/lib/finuer-score";
+import { computeFinuerScore } from "@/lib/finuer-score";
+import { PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
 import FinuerScoreCard from "@/components/paper/finuer-score-card";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +56,8 @@ export default async function WalletPage() {
     : null;
 
   const finuer = userId ? await computeFinuerScore(userId) : null;
+  // The paper-balance ceiling comes from the plan, not from the score.
+  const { isPro, limits: planLimits } = await userPlanLimits(userId, auth?.role);
 
   return (
     <section>
@@ -146,9 +145,6 @@ export default async function WalletPage() {
             <div style={{ marginBottom: 18 }}>
               <FinuerScoreCard
                 score={finuer.score}
-                unlocked={finuer.unlocked}
-                unlockScore={UNLOCK_SCORE}
-                freeCap={FREE_BALANCE_CAP}
                 breakdown={finuer.breakdown}
               />
             </div>
@@ -158,10 +154,9 @@ export default async function WalletPage() {
             <WalletActions
               hasWallet={Boolean(wallet)}
               balance={Number(wallet?.balance ?? 0)}
-              score={finuer?.score ?? 0}
-              unlocked={finuer?.unlocked ?? false}
-              freeCap={FREE_BALANCE_CAP}
-              unlockScore={UNLOCK_SCORE}
+              cap={planLimits.paperBalanceCap}
+              isPro={isPro}
+              proCap={PRO_LIMITS.paperBalanceCap}
             />
             <article
               style={{
