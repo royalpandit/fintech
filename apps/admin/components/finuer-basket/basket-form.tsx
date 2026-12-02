@@ -1,12 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Btn, Field, Panel, finuerBasketApi, inputStyle } from "@/components/finuer-basket/admin-ui";
 
 type Market = { id: number; name: string };
 type BasketType = { id: number; name: string };
-type Benchmark = { id: number; marketId: number; name: string };
+type Benchmark = { id: number; name: string; symbol: string | null };
 
 export default function BasketFormPage({ basketId }: { basketId?: number }) {
   const router = useRouter();
@@ -29,11 +29,6 @@ export default function BasketFormPage({ basketId }: { basketId?: number }) {
   const [requiredPlan, setRequiredPlan] = useState("free");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-
-  const filteredBenchmarks = useMemo(
-    () => benchmarks.filter((b) => !marketId || String(b.marketId) === marketId),
-    [benchmarks, marketId],
-  );
 
   /*
    * Market, type and benchmark, each loaded on its own.
@@ -175,10 +170,9 @@ export default function BasketFormPage({ basketId }: { basketId?: number }) {
               style={inputStyle}
               disabled={disabled}
               value={marketId}
-              onChange={(e) => {
-                setMarketId(e.target.value);
-                setBenchmarkId("");
-              }}
+              /* Picking a market no longer clears the benchmark: the two lists
+                 are independent, so any index may be chosen for any market. */
+              onChange={(e) => setMarketId(e.target.value)}
             >
               <option value="">Select market</option>
               {markets.map((m) => (
@@ -206,9 +200,11 @@ export default function BasketFormPage({ basketId }: { basketId?: number }) {
               onChange={(e) => setBenchmarkId(e.target.value)}
             >
               <option value="">Select benchmark</option>
-              {filteredBenchmarks.map((b) => (
+              {benchmarks.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name}
+                  {/* A benchmark with no ticker cannot be priced, so the form
+                      says so here rather than letting it be picked blind. */}
+                  {b.symbol ? b.name : `${b.name} — no ticker, will not compare`}
                 </option>
               ))}
             </select>

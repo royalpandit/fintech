@@ -2439,8 +2439,7 @@ model FinuerMarket {
   createdAt DateTime            @default(now()) @map("created_at")
   updatedAt DateTime            @updatedAt @map("updated_at")
 
-  benchmarks FinuerBenchmark[]
-  baskets    FinuerBasket[]
+  baskets FinuerBasket[]
 
   @@index([status])
   @@map("finuer_markets")
@@ -2459,20 +2458,25 @@ model FinuerBasketType {
   @@map("finuer_basket_types")
 }
 
+/// An index a basket is measured against — Nifty 50, Bank Nifty, Sensex.
+///
+/// It used to belong to a market, which made the three catalogues one tangle:
+/// a market could not be deleted until its benchmarks were, the basket form
+/// filtered benchmarks by the market chosen two fields earlier, and a benchmark
+/// that suited two markets had to exist twice. A benchmark is an index; an
+/// index does not belong to anybody's category of basket.
 model FinuerBenchmark {
   id        Int      @id @default(autoincrement())
-  marketId  Int      @map("market_id")
-  name      String   @db.VarChar(120)
+  name      String   @unique @db.VarChar(120)
+  /// The ticker the daily series is actually fetched under. Without it the
+  /// comparison cannot be computed, so the admin form asks for it.
   symbol    String?  @db.VarChar(30)
   exchange  String?  @default("NSE") @db.VarChar(10)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  market  FinuerMarket   @relation(fields: [marketId], references: [id], onDelete: Restrict)
   baskets FinuerBasket[]
 
-  @@unique([marketId, name])
-  @@index([marketId])
   @@map("finuer_benchmarks")
 }
 
@@ -2481,9 +2485,13 @@ model FinuerBasket {
   basketName         String                   @map("basket_name") @db.VarChar(160)
   shortDescription   String?                  @map("short_description") @db.Text
   methodology        String?                  @db.Text
-  marketId           Int                      @map("market_id")
-  typeId             Int                      @map("type_id")
-  benchmarkId        Int                      @map("benchmark_id")
+  /// Nullable, and null on purpose: deleting a market, type or benchmark now
+  /// unlinks the baskets that used it instead of being refused. A basket is
+  /// its holdings; the catalogue entries are labels on top of them, and losing
+  /// a label must not make a published basket undeletable or unreadable.
+  marketId           Int?                     @map("market_id")
+  typeId             Int?                     @map("type_id")
+  benchmarkId        Int?                     @map("benchmark_id")
   status             FinuerBasketStatus       @default(active)
   visibility         FinuerBasketVisibility   @default(public)
   rebalanceFrequency FinuerRebalanceFrequency @default(monthly) @map("rebalance_frequency")
@@ -2493,11 +2501,12 @@ model FinuerBasket {
   createdAt          DateTime                 @default(now()) @map("created_at")
   updatedAt          DateTime                 @updatedAt @map("updated_at")
 
-  market          FinuerMarket                 @relation(fields: [marketId], references: [id], onDelete: Restrict)
-  type            FinuerBasketType             @relation(fields: [typeId], references: [id], onDelete: Restrict)
-  benchmark       FinuerBenchmark              @relation(fields: [benchmarkId], references: [id], onDelete: Restrict)
+  market          FinuerMarket?                @relation(fields: [marketId], references: [id], onDelete: SetNull)
+  type            FinuerBasketType?            @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  benchmark       FinuerBenchmark?             @relation(fields: [benchmarkId], references: [id], onDelete: SetNull)
   createdBy       User?                        @relation("FinuerBasketCreator", fields: [createdById], references: [id], onDelete: SetNull)
   performance     FinuerBasketPerformance?
+  dailyReturns    FinuerBasketDailyReturn[]
   stocks          FinuerBasketStock[]
   rebalanceEvents FinuerBasketRebalanceEvent[]
   saves           FinuerBasketSave[]
@@ -2554,6 +2563,35 @@ model FinuerBasketPerformance {
   basket FinuerBasket @relation(fields: [basketId], references: [id], onDelete: Cascade)
 
   @@map("finuer_basket_performance")
+}
+
+/// One day of the basket-against-its-benchmark comparison.
+///
+/// The window returns next door answer "how did the last year go"; this answers
+/// "how has this basket done since we published it, day by day", which is the
+/// only comparison a subscriber can actually have acted on. Each row is that
+/// day's return measured from the basket's creation date, for the basket and
+/// for the index beside it, so the two are always over the same span.
+///
+/// Written by the end-of-day sweep and keyed on (basket, date), so a day can be
+/// recomputed — a late or corrected close — without duplicating it.
+model FinuerBasketDailyReturn {
+  id                 Int      @id @default(autoincrement())
+  basketId           Int      @map("basket_id")
+  /// The IST trading day, stored as a date so it compares as one.
+  date               DateTime @db.Date
+  /// Weighted return of the holdings since the basket's creation date, percent.
+  basketReturnPct    Decimal? @map("basket_return_pct") @db.Decimal(9, 4)
+  /// The index over the same span, percent. Null when the basket has no
+  /// benchmark, the benchmark has no symbol, or the index has no bar that day.
+  benchmarkReturnPct Decimal? @map("benchmark_return_pct") @db.Decimal(9, 4)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  basket FinuerBasket @relation(fields: [basketId], references: [id], onDelete: Cascade)
+
+  @@unique([basketId, date])
+  @@map("finuer_basket_daily_returns")
 }
 
 model FinuerBasketStock {

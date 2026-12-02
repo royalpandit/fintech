@@ -371,6 +371,9 @@ export function lockPremiumBasketPayload<T extends Record<string, unknown>>(
     methodology: null,
     stocks: undefined,
     rebalanceEvents: undefined,
+    // The day-by-day series is the performance record in full, so it is behind
+    // the same gate as the holdings and the window returns.
+    dailyReturns: undefined,
     performance: lockedPerf,
     shortDescription: basket.shortDescription
       ? String(basket.shortDescription).slice(0, 80)

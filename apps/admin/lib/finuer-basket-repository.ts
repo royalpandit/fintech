@@ -35,6 +35,14 @@ const basketIncludeDetail = {
   ...basketIncludeBase,
   stocks: { where: { deletedAt: null }, orderBy: { sortOrder: "asc" as const } },
   rebalanceEvents: { orderBy: { createdAt: "desc" as const }, take: 50 },
+  /*
+   * The day-by-day comparison, newest first and capped.
+   *
+   * A five-year-old basket has around 1,250 sessions; 400 is well over a year
+   * of them and keeps the detail payload a page rather than a download. The
+   * client re-sorts into date order for the chart.
+   */
+  dailyReturns: { orderBy: { date: "desc" as const }, take: 400 },
 } satisfies Prisma.FinuerBasketInclude;
 
 export type BasketListFilters = {
@@ -86,11 +94,17 @@ export class FinuerBasketRepository {
     });
   }
 
+  /*
+   * Deleting a label is allowed, even when baskets wear it.
+   *
+   * This used to refuse — "Market is used by one or more baskets", and for a
+   * market with benchmarks under it, "Delete benchmarks for this market first".
+   * Between them there was no way to remove a list entry someone had typed by
+   * mistake short of editing every basket that referenced it. The foreign keys
+   * are ON DELETE SET NULL now, so the baskets keep their holdings, their
+   * history and their performance, and simply show no market until one is set.
+   */
   async deleteMarket(id: number) {
-    const inUse = await prisma.finuerBasket.count({ where: { marketId: id } });
-    if (inUse > 0) throw new Error("Market is used by one or more baskets");
-    const benchmarks = await prisma.finuerBenchmark.count({ where: { marketId: id } });
-    if (benchmarks > 0) throw new Error("Delete benchmarks for this market first");
     return prisma.finuerMarket.delete({ where: { id } });
   }
 
@@ -118,52 +132,52 @@ export class FinuerBasketRepository {
     });
   }
 
+  /** Unlinks the baskets that used it — see deleteMarket. */
   async deleteType(id: number) {
-    const inUse = await prisma.finuerBasket.count({ where: { typeId: id } });
-    if (inUse > 0) throw new Error("Type is used by one or more baskets");
     return prisma.finuerBasketType.delete({ where: { id } });
   }
 
   // ─── Benchmarks ────────────────────────────────────────
 
-  listBenchmarks(marketId?: number | null) {
-    return prisma.finuerBenchmark.findMany({
-      where: marketId ? { marketId } : undefined,
-      include: { market: true },
-      orderBy: [{ market: { name: "asc" } }, { name: "asc" }],
-    });
+  listBenchmarks() {
+    return prisma.finuerBenchmark.findMany({ orderBy: { name: "asc" } });
   }
 
   findBenchmarkById(id: number) {
-    return prisma.finuerBenchmark.findUnique({ where: { id }, include: { market: true } });
+    return prisma.finuerBenchmark.findUnique({ where: { id } });
   }
 
-  createBenchmark(marketId: number, name: string, symbol?: string | null) {
+  createBenchmark(name: string, symbol?: string | null, exchange?: string | null) {
     return prisma.finuerBenchmark.create({
-      data: { marketId, name: name.trim(), symbol: symbol?.trim() || null },
-      include: { market: true },
+      data: {
+        name: name.trim(),
+        symbol: symbol?.trim() || null,
+        exchange: exchange?.trim() || "NSE",
+      },
     });
   }
 
   updateBenchmark(
     id: number,
-    data: { marketId?: number; name?: string; symbol?: string | null; exchange?: string },
+    data: { name?: string; symbol?: string | null; exchange?: string },
   ) {
     return prisma.finuerBenchmark.update({
       where: { id },
       data: {
-        ...(data.marketId !== undefined ? { marketId: data.marketId } : {}),
         ...(data.name !== undefined ? { name: data.name.trim() } : {}),
         ...(data.symbol !== undefined ? { symbol: data.symbol?.trim() || null } : {}),
         ...(data.exchange !== undefined ? { exchange: data.exchange } : {}),
       },
-      include: { market: true },
     });
   }
 
+  /**
+   * Unlinks the baskets that used it — see deleteMarket.
+   *
+   * Those baskets stop being compared against an index until a new benchmark is
+   * chosen; their own returns carry on being calculated either way.
+   */
   async deleteBenchmark(id: number) {
-    const inUse = await prisma.finuerBasket.count({ where: { benchmarkId: id } });
-    if (inUse > 0) throw new Error("Benchmark is used by one or more baskets");
     return prisma.finuerBenchmark.delete({ where: { id } });
   }
 

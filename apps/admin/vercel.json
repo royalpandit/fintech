@@ -12,6 +12,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/v1/cron?job=finuer-basket-perf",
+      "schedule": "30 11 * * 1-5"
+    },
+    {
       "path": "/api/v1/cron?job=content-agents",
       "schedule": "*/5 * * * *"
     },

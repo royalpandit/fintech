@@ -65,13 +65,17 @@ const BENCHMARK_FIELD_MAP: Record<FinuerBasketTimePeriod, BenchmarkReturnField> 
 };
 
 export type FinuerBasketWithRelations = FinuerBasket & {
-  market: FinuerMarket;
-  type: FinuerBasketType;
-  benchmark: FinuerBenchmark;
+  // Nullable since the three catalogues became independent: deleting a market,
+  // type or benchmark unlinks the baskets that used it instead of being
+  // refused, so a basket can legitimately have no label of a given kind.
+  market: FinuerMarket | null;
+  type: FinuerBasketType | null;
+  benchmark: FinuerBenchmark | null;
   performance: FinuerBasketPerformance | null;
   createdBy?: Pick<User, "id" | "fullName" | "email"> | null;
   stocks?: FinuerBasketStock[] | Pick<FinuerBasketStock, "symbol" | "stockName">[];
   rebalanceEvents?: import("@prisma/client").FinuerBasketRebalanceEvent[];
+  dailyReturns?: import("@prisma/client").FinuerBasketDailyReturn[];
   _count?: { stocks: number };
 };
 
@@ -196,6 +200,15 @@ export function serializePerformance(
       basketReturn: null,
       benchmarkReturn: null,
       performanceStatus: "underperforming" as const,
+      /*
+       * Whether there is anything to compare against at all.
+       *
+       * The status enum has two values, so "behind the index" and "no index"
+       * both come out as "underperforming" — a basket whose benchmark was
+       * deleted would be publicly labelled a loser on no evidence. The flag
+       * lets the card and the detail page say "not benchmarked" instead.
+       */
+      benchmarked: false,
     };
   }
 
@@ -203,7 +216,20 @@ export function serializePerformance(
   const benchmarkField = getBenchmarkField(timePeriod);
   const basketReturn = toNumber(performance[basketField]);
   const benchmarkReturn = toNumber(performance[benchmarkField]);
-  const performanceStatus = computePerformanceStatus(basketReturn, benchmarkReturn);
+
+  /*
+   * The verdict is about the basket, not about whichever window is on screen.
+   *
+   * It used to be computed from the selected period, so Nifty Large Cap Core —
+   * three months old, +10.3% against the index's +7.5% since creation — was
+   * labelled "Underperforming" because the page happened to default to the
+   * one-year window, where the comparison is the holdings' own year against the
+   * index's year, months of which the basket did not exist for. Since creation
+   * is the one span both sides genuinely share.
+   */
+  const sinceLaunch = toNumber(performance.sinceLaunchReturn);
+  const benchmarkSince = toNumber(performance.benchmarkSinceLaunch);
+  const performanceStatus = computePerformanceStatus(sinceLaunch, benchmarkSince);
 
   return {
     oneMonthReturn: toNumber(performance.oneMonthReturn),
@@ -223,6 +249,7 @@ export function serializePerformance(
     basketReturn,
     benchmarkReturn,
     performanceStatus,
+    benchmarked: benchmarkSince != null,
     storedPerformanceStatus: performance.performanceStatus,
   };
 }
@@ -247,20 +274,24 @@ export function serializeType(type: FinuerBasketType) {
   };
 }
 
-export function serializeBenchmark(
-  benchmark: FinuerBenchmark & { market?: FinuerMarket },
-) {
+export function serializeBenchmark(benchmark: FinuerBenchmark) {
   return {
     id: benchmark.id,
-    marketId: benchmark.marketId,
-    marketName: benchmark.market?.name ?? null,
     name: benchmark.name,
+    // The ticker is what the daily comparison is actually fetched under, so the
+    // admin list shows it: a benchmark with no symbol silently produces no
+    // comparison at all.
+    symbol: benchmark.symbol,
+    exchange: benchmark.exchange,
     createdAt: benchmark.createdAt.toISOString(),
     updatedAt: benchmark.updatedAt.toISOString(),
   };
 }
 
 export function serializeBasketStock(stock: FinuerBasketStock) {
+  const cmp = toNumber(stock.cmp);
+  const entryPrice = toNumber(stock.entryPrice);
+
   return {
     id: stock.id,
     basketId: stock.basketId,
@@ -268,9 +299,36 @@ export function serializeBasketStock(stock: FinuerBasketStock) {
     stockName: stock.stockName,
     exchange: stock.exchange,
     weightPct: toNumber(stock.weightPct),
-    cmp: toNumber(stock.cmp),
-    entryPrice: toNumber(stock.entryPrice),
+    cmp,
+    entryPrice,
+    /*
+     * How this holding has done since the basket started holding it.
+     *
+     * Both numbers were already sent and neither was ever subtracted, so the
+     * holdings list showed a weight and a price and no answer to the first
+     * question anyone asks of it. The baseline is written by the end-of-day
+     * calculation — the close on the day the holding entered the basket —
+     * unless an admin recorded a real entry price, which wins.
+     */
+    returnPct:
+      cmp != null && entryPrice != null && entryPrice > 0
+        ? Math.round(((cmp - entryPrice) / entryPrice) * 10000) / 100
+        : null,
     sortOrder: stock.sortOrder,
+  };
+}
+
+/** One session of the basket-against-index comparison, for the detail chart. */
+export function serializeDailyReturn(row: {
+  date: Date;
+  basketReturnPct: Decimal | null;
+  benchmarkReturnPct: Decimal | null;
+}) {
+  return {
+    // Date-only: this is a trading day, not an instant.
+    date: row.date.toISOString().slice(0, 10),
+    basket: toNumber(row.basketReturnPct),
+    benchmark: toNumber(row.benchmarkReturnPct),
   };
 }
 
@@ -337,11 +395,11 @@ export function serializeBasket(
     shortDescription: basket.shortDescription,
     methodology: basket.methodology ?? null,
     marketId: basket.marketId,
-    market: basket.market.name,
+    market: basket.market?.name ?? null,
     typeId: basket.typeId,
-    type: basket.type.name,
+    type: basket.type?.name ?? null,
     benchmarkId: basket.benchmarkId,
-    benchmark: basket.benchmark.name,
+    benchmark: basket.benchmark?.name ?? null,
     status: basket.status,
     visibility: basket.visibility,
     rebalanceFrequency: basket.rebalanceFrequency,
@@ -354,6 +412,11 @@ export function serializeBasket(
         ? (basket as FinuerBasketWithRelations & { rebalanceEvents: Parameters<typeof serializeRebalanceEvent>[0][] })
             .rebalanceEvents?.map(serializeRebalanceEvent)
         : undefined,
+    // Oldest first: the chart reads left to right, and the query takes the most
+    // recent 400 sessions, which come back newest first.
+    dailyReturns: basket.dailyReturns
+      ? [...basket.dailyReturns].reverse().map(serializeDailyReturn)
+      : undefined,
     createdBy: basket.createdBy
       ? {
           id: basket.createdBy.id,

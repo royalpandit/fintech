@@ -6,6 +6,7 @@ import FinuerBasketCard, { type FinuerBasketCardData } from "@/components/finuer
 import BasketActions from "@/components/finuer-basket/basket-actions";
 import { formatReturnPct, type FinuerBasketTimePeriod } from "@/lib/finuer-basket";
 import { UserPageBackLink, UserPageSection } from "@/components/user/user-page-layout";
+import BasketReturnChart, { type DailyReturnPoint } from "@/components/finuer-basket/basket-return-chart";
 
 type Stock = {
   id: number;
@@ -14,6 +15,9 @@ type Stock = {
   exchange: string;
   weightPct: number | null;
   cmp: number | null;
+  /** The close this holding entered the basket at — the baseline for its return. */
+  entryPrice: number | null;
+  returnPct: number | null;
 };
 
 type RebalanceEvent = {
@@ -44,6 +48,9 @@ type BasketDetail = Omit<FinuerBasketCardData, "performance"> & {
   locked?: boolean;
   stocks: Stock[];
   rebalanceEvents?: RebalanceEvent[];
+  /** One row per session since creation; absent on a locked premium basket. */
+  dailyReturns?: DailyReturnPoint[];
+  createdAt?: string;
   performance: PerformanceDetail;
 };
 
@@ -65,7 +72,9 @@ const PERIODS: { key: FinuerBasketTimePeriod; label: string }[] = [
   { key: "1_year", label: "1Y" },
   { key: "3_years", label: "3Y" },
   { key: "5_years", label: "5Y" },
-  { key: "since_launch", label: "Since Launch" },
+  // "Since launch" is measured from the basket's creation date, which is what
+  // the label now says — it used to read as the holdings' own history.
+  { key: "since_launch", label: "Since creation" },
 ];
 
 function actionLabel(action: string) {
@@ -274,12 +283,33 @@ export default function UserFinuerBasketDetailClient() {
                     <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--text-muted)" }}>{stock.stockName}</p>
                   </div>
                   <div style={{ textAlign: "right" }}>
-                    <p style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>
-                      {stock.weightPct != null ? `${stock.weightPct}%` : "—"}
+                    {/* The return this holding has produced since the basket
+                        started holding it. Both numbers it comes from were
+                        already here and neither was ever subtracted, so the row
+                        showed a weight and a price and never said how the stock
+                        was doing. */}
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color:
+                          stock.returnPct == null
+                            ? "var(--text)"
+                            : stock.returnPct >= 0
+                              ? "var(--success, #16a34a)"
+                              : "var(--danger, #dc2626)",
+                      }}
+                    >
+                      {stock.returnPct == null ? "—" : formatReturnPct(stock.returnPct)}
                     </p>
-                    {stock.cmp != null ? (
-                      <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
-                        ₹{stock.cmp.toLocaleString("en-IN")}
+                    <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
+                      {stock.weightPct != null ? `${stock.weightPct}% weight` : "no weight set"}
+                      {stock.cmp != null ? ` · ₹${stock.cmp.toLocaleString("en-IN")}` : ""}
+                    </p>
+                    {stock.entryPrice != null && stock.cmp != null ? (
+                      <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--text-muted)" }}>
+                        from ₹{stock.entryPrice.toLocaleString("en-IN")}
                       </p>
                     ) : null}
                   </div>
@@ -326,8 +356,31 @@ export default function UserFinuerBasketDetailClient() {
       ) : null}
 
       {tab === "performance" ? (
-        <div className="user-page-card" style={{ padding: 16 }}>
-          <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 700 }}>Returns vs {basket.benchmark}</h3>
+        <div style={{ display: "grid", gap: 16 }}>
+          <div className="user-page-card" style={{ padding: 16 }}>
+            <h3 style={{ margin: "0 0 2px", fontSize: 15, fontWeight: 700 }}>
+              {basket.benchmark ? `Since creation vs ${basket.benchmark}` : "Since creation"}
+            </h3>
+            <p style={{ margin: "0 0 14px", fontSize: 11, color: "var(--text-muted)" }}>
+              {basket.createdAt
+                ? `Measured from ${new Date(basket.createdAt).toLocaleDateString("en-IN", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}, recalculated after every close.`
+                : "Recalculated after every close."}
+              {/* A basket whose benchmark was deleted still has its own returns;
+                  it simply has nothing to be compared against, and saying so is
+                  better than an empty second line in the chart. */}
+              {basket.benchmark ? null : " No benchmark is set, so there is nothing to compare against yet."}
+            </p>
+            <BasketReturnChart rows={basket.dailyReturns ?? []} benchmarkName={basket.benchmark} />
+          </div>
+
+          <div className="user-page-card" style={{ padding: 16 }}>
+          <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 700 }}>
+            {basket.benchmark ? `Returns vs ${basket.benchmark}` : "Returns"}
+          </h3>
           <div className="finuer-basket-returns-grid">
             {PERIODS.map(({ key, label }) => {
               const fieldMap: Record<FinuerBasketTimePeriod, keyof PerformanceDetail> = {
@@ -364,13 +417,14 @@ export default function UserFinuerBasketDetailClient() {
           <p style={{ margin: "16px 0 0", fontSize: 11, color: "var(--text-muted)" }}>
             Returns are calculated automatically from basket holdings and benchmark index data.
           </p>
+          </div>
         </div>
       ) : null}
 
       {tab === "compare" ? (
         <div className="user-page-card" style={{ padding: 16 }}>
           <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 700 }}>
-            Basket vs {basket.benchmark}
+            {basket.benchmark ? `Basket vs ${basket.benchmark}` : "Basket returns"}
           </h3>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>

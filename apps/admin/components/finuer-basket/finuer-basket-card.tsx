@@ -6,9 +6,11 @@ export type FinuerBasketCardData = {
   id: number;
   basketName: string;
   shortDescription: string | null;
-  market: string;
-  type: string;
-  benchmark: string;
+  // Nullable since the catalogues became independent: deleting a market, type
+  // or benchmark unlinks the baskets that used it rather than being refused.
+  market: string | null;
+  type: string | null;
+  benchmark: string | null;
   rebalanceFrequency: string;
   requiredPlan: string;
   locked?: boolean;
@@ -30,6 +32,8 @@ export type FinuerBasketCardData = {
     excessReturn?: number | null;
     beta?: number | null;
     performanceStatus: "outperforming" | "underperforming";
+    /** False when the basket has no benchmark to be measured against. */
+    benchmarked?: boolean;
   };
 };
 
@@ -50,7 +54,7 @@ function fmtClass(value: number | null) {
   return "";
 }
 
-function marketEmoji(market: string) {
+function marketEmoji(market: string | null) {
   if (market === "India") return "🇮🇳";
   if (market === "US") return "🇺🇸";
   if (market === "Global") return "🌍";
@@ -73,6 +77,8 @@ export default function FinuerBasketCard({
 }: Props) {
   const p = basket.performance;
   const outperforming = p.performanceStatus === "outperforming";
+  // A missing benchmark is not a bad result, and must not be shown as one.
+  const benchmarked = p.benchmarked !== false;
   const oneYear = p.oneYearReturn ?? p.basketReturn;
   const isPremiumLocked = Boolean(basket.locked);
   const planLabel = basket.requiredPlan === "premium" ? "Premium" : "Free";
@@ -102,8 +108,10 @@ export default function FinuerBasketCard({
       </div>
 
       <div className="finuer-basket-tags">
-        <span className="finuer-basket-tag">{basket.market}</span>
-        <span className="finuer-basket-tag">{basket.type}</span>
+        {/* A tag only appears when there is something to put in it — an empty
+            pill reads as a loading state rather than an unset label. */}
+        {basket.market ? <span className="finuer-basket-tag">{basket.market}</span> : null}
+        {basket.type ? <span className="finuer-basket-tag">{basket.type}</span> : null}
         <span className="finuer-basket-tag">{basket.rebalanceFrequency}</span>
         {basket.stockCount != null && basket.stockCount > 0 ? (
           <span className="finuer-basket-tag">{basket.stockCount} stocks</span>
@@ -122,15 +130,23 @@ export default function FinuerBasketCard({
               </p>
             </div>
             <span
-              className={`finuer-basket-status-pill ${outperforming ? "finuer-basket-status-pill--up" : "finuer-basket-status-pill--down"}`}
+              className={`finuer-basket-status-pill ${
+                !benchmarked
+                  ? ""
+                  : outperforming
+                    ? "finuer-basket-status-pill--up"
+                    : "finuer-basket-status-pill--down"
+              }`}
             >
               <span className="finuer-basket-status-dot" />
-              {outperforming ? "Outperforming" : "Underperforming"}
+              {!benchmarked ? "Not benchmarked" : outperforming ? "Outperforming" : "Underperforming"}
             </span>
           </div>
 
           <div className="finuer-basket-benchmark-box">
-            <p className="finuer-basket-benchmark-title">vs {basket.benchmark}</p>
+            <p className="finuer-basket-benchmark-title">
+              {basket.benchmark ? `vs ${basket.benchmark}` : "No benchmark set"}
+            </p>
             <div className="finuer-basket-benchmark-compare">
               <div className="finuer-basket-benchmark-stat">
                 <span className="finuer-basket-benchmark-stat-label">Basket (1Y)</span>

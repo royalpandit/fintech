@@ -16,11 +16,10 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   if (!Number.isFinite(id)) return NextResponse.json({ ok: false, error: "Invalid id" }, { status: 400 });
 
   const body = await req.json();
-  const data: { marketId?: number; name?: string } = {};
-  if (body.marketId != null || body.market_id != null) {
-    data.marketId = Number(body.marketId ?? body.market_id);
-  }
+  const data: { name?: string; symbol?: string | null; exchange?: string } = {};
   if (body.name !== undefined) data.name = String(body.name);
+  if (body.symbol !== undefined) data.symbol = body.symbol == null ? null : String(body.symbol);
+  if (body.exchange !== undefined) data.exchange = String(body.exchange);
 
   try {
     const benchmark = await finuerBasketRepository.updateBenchmark(id, data);

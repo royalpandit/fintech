@@ -123,16 +123,23 @@ type WindowReturns = Partial<Record<Window | "since_launch", number | null>>;
  * would be a second full history download per stock for a number we already
  * have in hand.
  */
+export type LoadedHolding = { stock: StockRow; weight: number; series: Series };
+
 async function basketReturns(
   stocks: StockRow[],
-): Promise<{ returns: WindowReturns; prices: Map<string, number>; series: Candle[] }> {
+): Promise<{
+  returns: WindowReturns;
+  prices: Map<string, number>;
+  series: Candle[];
+  loaded: LoadedHolding[];
+}> {
   const weighted = stocks.filter((s) => (toNumber(s.weightPct) ?? 0) > 0);
   const out: WindowReturns = {};
   const prices = new Map<string, number>();
-  if (!weighted.length) return { returns: out, prices, series: [] };
+  if (!weighted.length) return { returns: out, prices, series: [], loaded: [] };
 
   // Sequential: one upstream, one request per holding, and a basket is small.
-  const loaded: { stock: StockRow; weight: number; series: Series }[] = [];
+  const loaded: LoadedHolding[] = [];
   for (const stock of weighted) {
     const stored = toNumber(stock.entryPrice) ?? toNumber(stock.cmp);
     loaded.push({
@@ -201,7 +208,119 @@ async function basketReturns(
       volume: 0,
     }));
 
-  return { returns: out, prices, series };
+  return { returns: out, prices, series, loaded };
+}
+
+/** A holding's first session in the basket, and the close it started from. */
+type Baseline = { day: string; price: number };
+
+const isoDay = (d: Date) =>
+  d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+/**
+ * The close a holding is measured from: its first session in this basket.
+ *
+ * Not the oldest bar in the series — that is five years of history the basket
+ * never held — and not a hand-entered entry price, which most baskets do not
+ * have. A stock added to the basket later starts from the day it was added,
+ * because the basket did not own it before that and must not claim its move.
+ */
+function baselineFor(candles: Candle[], startDay: string): Baseline | null {
+  for (const c of candles) {
+    const day = c.timestamp.slice(0, 10);
+    if (day < startDay) continue;
+    const close = Number(c.close);
+    if (Number.isFinite(close) && close > 0) return { day, price: close };
+  }
+  return null;
+}
+
+export type DailyComparisonRow = {
+  day: string;
+  basketReturnPct: number | null;
+  benchmarkReturnPct: number | null;
+};
+
+/**
+ * The basket against its index, one row per session since the basket was
+ * created.
+ *
+ * This is the comparison a subscriber could actually have acted on: the window
+ * returns next door say how the last year went, including months before the
+ * basket existed. Here both sides start on the basket's creation date, so the
+ * two numbers on any row are over the same span by construction.
+ *
+ * A holding missing a bar that day — suspended, halted, or simply not yet
+ * added — is left out of that day and the remaining weights are renormalised,
+ * rather than carried forward at a stale close. Carrying forward reads as a 0%
+ * move for that stock and quietly drags the whole basket toward flat.
+ */
+export function buildDailyComparison(
+  loaded: LoadedHolding[],
+  benchSeries: Candle[],
+  createdAt: Date,
+  stockStartDays: Map<string, string>,
+): { rows: DailyComparisonRow[]; baselines: Map<string, Baseline> } {
+  const startDay = isoDay(createdAt);
+  const baselines = new Map<string, Baseline>();
+
+  for (const row of loaded) {
+    const key = row.stock.symbol.toUpperCase();
+    // The later of the basket's start and the holding's own.
+    const holdingStart = stockStartDays.get(key) ?? startDay;
+    const from = holdingStart > startDay ? holdingStart : startDay;
+    const base = baselineFor(row.series.candles, from);
+    if (base) baselines.set(key, base);
+  }
+
+  const benchBase = baselineFor(benchSeries, startDay);
+  const benchByDay = new Map(
+    benchSeries.map((c) => [c.timestamp.slice(0, 10), Number(c.close)]),
+  );
+
+  // Every session either side has a bar for, from the basket's start onward.
+  const days = new Set<string>();
+  for (const row of loaded) {
+    for (const c of row.series.candles) {
+      const day = c.timestamp.slice(0, 10);
+      if (day >= startDay) days.add(day);
+    }
+  }
+  for (const day of benchByDay.keys()) if (day >= startDay) days.add(day);
+
+  const closesByDay = loaded.map((row) => ({
+    key: row.stock.symbol.toUpperCase(),
+    weight: row.weight,
+    byDay: new Map(
+      row.series.candles.map((c) => [c.timestamp.slice(0, 10), Number(c.close)]),
+    ),
+  }));
+
+  const rows: DailyComparisonRow[] = [];
+  for (const day of [...days].sort()) {
+    let acc = 0;
+    let presentWeight = 0;
+    for (const holding of closesByDay) {
+      const base = baselines.get(holding.key);
+      if (!base || base.day > day) continue;
+      const close = holding.byDay.get(day);
+      if (close == null || !Number.isFinite(close) || close <= 0) continue;
+      acc += holding.weight * ((close - base.price) / base.price) * 100;
+      presentWeight += holding.weight;
+    }
+
+    const benchClose = benchByDay.get(day);
+    const benchmarkReturnPct =
+      benchBase && benchClose != null && Number.isFinite(benchClose) && benchClose > 0
+        ? round4(((benchClose - benchBase.price) / benchBase.price) * 100)
+        : null;
+
+    const basketReturnPct = presentWeight > 0 ? round4(acc / presentWeight) : null;
+    if (basketReturnPct == null && benchmarkReturnPct == null) continue;
+    rows.push({ day, basketReturnPct, benchmarkReturnPct });
+  }
+
+  return { rows, baselines };
 }
 
 /** Benchmark index return for every window, from one fetch. */
@@ -318,8 +437,61 @@ export async function recalculateBasketPerformance(basketId: number) {
 
   // One pass per side, not one per window: every window is derived from the
   // same series, so they cannot disagree with each other.
-  const { returns: b, prices, series: basketSeries } = await basketReturns(stocks);
-  const { returns: bm, series: benchSeries } = await benchmarkReturns(basket.benchmark);
+  const { returns: b, prices, series: basketSeries, loaded } = await basketReturns(stocks);
+  // No benchmark is a normal state now that the catalogues are independent:
+  // deleting one unlinks its baskets. The basket's own returns still compute;
+  // only the comparison is missing, and it says so by being null.
+  const { returns: bm, series: benchSeries } = basket.benchmark
+    ? await benchmarkReturns(basket.benchmark)
+    : { returns: {} as WindowReturns, series: [] as Candle[] };
+
+  /*
+   * The day-by-day comparison, from the basket's creation date.
+   *
+   * Written before the window returns because since-launch is read back out of
+   * it: measured from the recorded entry price, since-launch was null for every
+   * basket entered as symbols and weights, and for the index it fell back to
+   * "the longest window with data" — a five-year index return sitting next to a
+   * basket three months old.
+   */
+  const stockStartDays = new Map(
+    stocks.map((st) => [
+      st.symbol.toUpperCase(),
+      st.createdAt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+    ]),
+  );
+  const { rows: dailyRows, baselines } = buildDailyComparison(
+    loaded,
+    benchSeries,
+    basket.createdAt,
+    stockStartDays,
+  );
+
+  /*
+   * Replaced wholesale rather than appended.
+   *
+   * A rebalance changes the weights, and a weight change moves every past day
+   * in the series — appending today's row would leave a history computed under
+   * weights the basket no longer has. Recomputing is a few hundred rows for
+   * even an old basket, and it cannot drift.
+   */
+  await prisma.$transaction([
+    prisma.finuerBasketDailyReturn.deleteMany({ where: { basketId } }),
+    ...(dailyRows.length
+      ? [
+          prisma.finuerBasketDailyReturn.createMany({
+            data: dailyRows.map((r) => ({
+              basketId,
+              date: new Date(`${r.day}T00:00:00.000Z`),
+              basketReturnPct: r.basketReturnPct,
+              benchmarkReturnPct: r.benchmarkReturnPct,
+            })),
+          }),
+        ]
+      : []),
+  ]);
+
+  const latest = dailyRows[dailyRows.length - 1];
 
   // Risk-adjusted context for the excess return. Null when the two series do
   // not overlap enough for the regression to mean anything.
@@ -331,7 +503,10 @@ export async function recalculateBasketPerformance(basketId: number) {
   const oneYearReturn = b.oneYear ?? null;
   const threeYearReturn = b.threeYear ?? null;
   const fiveYearReturn = b.fiveYear ?? null;
-  const sinceLaunchReturn = b.since_launch ?? null;
+  // Since launch now means since the basket was created, which is what it
+  // sounds like. The entry-price reading is the fallback for a basket whose
+  // holdings have no series at all.
+  const sinceLaunchReturn = latest?.basketReturnPct ?? b.since_launch ?? null;
 
   const benchmarkOneMonth = bm.oneMonth ?? null;
   const benchmarkThreeMonth = bm.threeMonth ?? null;
@@ -339,21 +514,32 @@ export async function recalculateBasketPerformance(basketId: number) {
   const benchmarkOneYear = bm.oneYear ?? null;
   const benchmarkThreeYear = bm.threeYear ?? null;
   const benchmarkFiveYear = bm.fiveYear ?? null;
-  const benchmarkSinceLaunch = bm.since_launch ?? null;
+  const benchmarkSinceLaunch = latest?.benchmarkReturnPct ?? null;
 
   /*
-   * Judge on the longest window both sides actually have.
+   * Judge on the span the basket has actually existed for.
    *
-   * This compared since-launch only. Since-launch needs a recorded entryPrice
-   * on every holding, which a basket entered as symbols-and-weights does not
-   * have, so the comparison was null vs null and every basket fell to the
-   * "underperforming" default — the label was never a verdict.
+   * Two earlier readings were both wrong. Comparing since-launch alone meant
+   * comparing a null against a null, because since-launch needed a hand-entered
+   * entry price almost no basket had, and everything fell to the
+   * "underperforming" default. Comparing "the longest window both sides have"
+   * replaced that with something worse: a basket three months old was being
+   * judged on its holdings' five-year return against the index's five-year
+   * return — years it did not exist for. Nifty Large Cap Core was labelled
+   * underperforming while sitting at +10.3% against the index's +7.5%.
+   *
+   * The daily series fixes the premise: both sides now start on the basket's
+   * creation date, so the comparison is like for like. The window fallback
+   * stays for a basket whose holdings return no series at all.
    */
   const comparable = (["fiveYear", "threeYear", "oneYear", "sixMonth", "threeMonth", "oneMonth"] as const)
     .find((w) => b[w] != null && bm[w] != null);
-  const performanceStatus = comparable
-    ? computePerformanceStatus(b[comparable] ?? null, bm[comparable] ?? null)
-    : computePerformanceStatus(sinceLaunchReturn, benchmarkSinceLaunch);
+  const performanceStatus =
+    sinceLaunchReturn != null && benchmarkSinceLaunch != null
+      ? computePerformanceStatus(sinceLaunchReturn, benchmarkSinceLaunch)
+      : comparable
+        ? computePerformanceStatus(b[comparable] ?? null, bm[comparable] ?? null)
+        : computePerformanceStatus(sinceLaunchReturn, benchmarkSinceLaunch);
 
   const payload = {
     oneMonthReturn,
@@ -381,14 +567,26 @@ export async function recalculateBasketPerformance(basketId: number) {
     update: payload,
   });
 
-  // Refresh stored CMP from the prices resolved above — no second round trip.
+  /*
+   * Refresh stored CMP from the prices resolved above — no second round trip —
+   * and record the price each holding started from if nobody has.
+   *
+   * entryPrice is what the holdings table shows a return against. Left empty it
+   * showed a weight and a price and no answer to "how is this one doing", which
+   * is the first thing anyone looks for. An admin-entered price is never
+   * overwritten: that is a real cost basis and this is only a baseline.
+   */
   for (const stock of stocks) {
+    const data: { cmp?: number; entryPrice?: number } = {};
+
     const ltp = prices.get(stock.symbol.toUpperCase());
-    if (ltp != null && ltp !== toNumber(stock.cmp)) {
-      await prisma.finuerBasketStock.update({
-        where: { id: stock.id },
-        data: { cmp: ltp },
-      });
+    if (ltp != null && ltp !== toNumber(stock.cmp)) data.cmp = ltp;
+
+    const base = baselines.get(stock.symbol.toUpperCase());
+    if (toNumber(stock.entryPrice) == null && base) data.entryPrice = base.price;
+
+    if (Object.keys(data).length) {
+      await prisma.finuerBasketStock.update({ where: { id: stock.id }, data });
     }
   }
 

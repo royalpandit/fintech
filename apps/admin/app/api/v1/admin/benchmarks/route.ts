@@ -5,15 +5,17 @@ import { finuerBasketRepository } from "@/lib/finuer-basket-repository";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/v1/admin/benchmarks?market_id= */
+/**
+ * GET /api/v1/admin/benchmarks
+ *
+ * No market filter any more: a benchmark is an index, not a child of a market,
+ * so every basket may pick any of them.
+ */
 export async function GET(req: NextRequest) {
   const auth = await requireRole(req, ["super_admin"]);
   if (!auth) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
 
-  const marketId = Number(req.nextUrl.searchParams.get("market_id"));
-  const benchmarks = await finuerBasketRepository.listBenchmarks(
-    Number.isFinite(marketId) && marketId > 0 ? marketId : null,
-  );
+  const benchmarks = await finuerBasketRepository.listBenchmarks();
   return NextResponse.json({ ok: true, data: benchmarks.map(serializeBenchmark) });
 }
 
@@ -23,18 +25,13 @@ export async function POST(req: NextRequest) {
   if (!auth) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
 
   const body = await req.json();
-  const marketId = Number(body.marketId ?? body.market_id);
   const name = String(body.name ?? "").trim();
-  if (!Number.isFinite(marketId) || marketId <= 0) {
-    return NextResponse.json({ ok: false, error: "marketId is required" }, { status: 400 });
-  }
+  const symbol = body.symbol == null ? null : String(body.symbol).trim();
+  const exchange = body.exchange == null ? null : String(body.exchange).trim();
   if (!name) return NextResponse.json({ ok: false, error: "name is required" }, { status: 400 });
 
-  const market = await finuerBasketRepository.findMarketById(marketId);
-  if (!market) return NextResponse.json({ ok: false, error: "Market not found" }, { status: 404 });
-
   try {
-    const benchmark = await finuerBasketRepository.createBenchmark(marketId, name);
+    const benchmark = await finuerBasketRepository.createBenchmark(name, symbol, exchange);
     return NextResponse.json({ ok: true, data: serializeBenchmark(benchmark) });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Failed to create benchmark";

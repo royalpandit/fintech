@@ -29,11 +29,32 @@ const DEFAULT_TYPES = [
   "Theme",
 ];
 
-const DEFAULT_BENCHMARKS: Record<string, string[]> = {
-  India: ["Nifty 50", "Nifty Midcap 150", "Nifty Smallcap 250"],
-  US: ["S&P 500", "Nasdaq 100"],
-  Global: ["MSCI World"],
-};
+/*
+ * Benchmarks, flat and with the ticker the daily comparison is fetched under.
+ *
+ * They used to be grouped under a market and seeded with no symbol at all,
+ * which is two problems: a benchmark belonged to a category of basket, and
+ * without a symbol there is nothing to compare a basket against — the index
+ * side of every window came back null.
+ *
+ * Every ticker here was checked against the feed rather than inferred from its
+ * name. Nifty Midcap 150 and Smallcap 250 are deliberately absent: Yahoo has no
+ * series for either under any ticker tried, and a benchmark that cannot be
+ * priced is worse than one that is missing, because it looks chosen.
+ */
+const DEFAULT_BENCHMARKS: { name: string; symbol: string }[] = [
+  { name: "Nifty 50", symbol: "^NSEI" },
+  { name: "Nifty Bank", symbol: "^NSEBANK" },
+  { name: "Sensex", symbol: "^BSESN" },
+  { name: "Nifty Next 50", symbol: "^NSMIDCP" },
+  { name: "Nifty Midcap 50", symbol: "^NSEMDCP50" },
+  { name: "S&P 500", symbol: "^GSPC" },
+  { name: "Nasdaq 100", symbol: "^NDX" },
+  { name: "Nasdaq Composite", symbol: "^IXIC" },
+  // The index itself is not public on the feed; the iShares tracker is, and is
+  // named for what it is so nobody reads it as the index.
+  { name: "MSCI World (URTH ETF)", symbol: "URTH" },
+];
 
 async function upsertMarket(name: string) {
   return prisma.finuerMarket.upsert({
@@ -66,24 +87,20 @@ async function main() {
     console.log(`  type: ${name}`);
   }
 
-  for (const [marketName, benchNames] of Object.entries(DEFAULT_BENCHMARKS)) {
-    const marketId = markets[marketName];
-    if (!marketId) continue;
-    for (const bench of benchNames) {
-      await prisma.finuerBenchmark.upsert({
-        where: { marketId_name: { marketId, name: bench } },
-        create: { marketId, name: bench },
-        update: {},
-      });
-      console.log(`  benchmark: ${marketName} / ${bench}`);
-    }
+  for (const bench of DEFAULT_BENCHMARKS) {
+    await prisma.finuerBenchmark.upsert({
+      where: { name: bench.name },
+      // An existing row gets its symbol filled in — the ones seeded before this
+      // had none, so they produced no comparison.
+      create: { name: bench.name, symbol: bench.symbol, exchange: "NSE" },
+      update: { symbol: bench.symbol },
+    });
+    console.log(`  benchmark: ${bench.name} (${bench.symbol})`);
   }
 
   const india = markets.India;
   const largeCap = await prisma.finuerBasketType.findUnique({ where: { name: "Large Cap" } });
-  const nifty = await prisma.finuerBenchmark.findFirst({
-    where: { marketId: india, name: "Nifty 50" },
-  });
+  const nifty = await prisma.finuerBenchmark.findUnique({ where: { name: "Nifty 50" } });
 
   if (india && largeCap && nifty) {
     const existing = await prisma.finuerBasket.findFirst({

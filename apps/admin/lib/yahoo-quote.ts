@@ -56,6 +56,17 @@ export function yahooTickerFor(symbol: string, exchange: string): string | null 
 
   const index = INDEX_TICKERS[sym];
   if (index) return index;
+
+  /*
+   * A caret ticker is already a Yahoo index symbol, so it is used as given.
+   *
+   * The table above only covers the handful of Indian indices this app quotes
+   * itself, and a basket benchmark can be any index — ^GSPC, ^NDX, ^NSEMDCP50.
+   * Extending the table by guessing was the alternative and it does not work:
+   * ^CNXMIDCAP and ^CRSMID both read like Nifty tickers and both 404. A caret
+   * cannot be an NSE cash ticker, so there is nothing here to confuse it with.
+   */
+  if (/^\^[A-Z0-9.-]+$/.test(sym)) return sym;
   // An index we have no mapping for: a ".NS" guess would resolve to something
   // else entirely, so return nothing.
   if (exch === "IDX_I") return null;
