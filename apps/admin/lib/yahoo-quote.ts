@@ -73,6 +73,9 @@ export function yahooTickerFor(symbol: string, exchange: string): string | null 
    */
   if (/^\^[A-Z0-9._-]+$/.test(sym)) return sym;
   if (/^[A-Z0-9][A-Z0-9_-]*\.[A-Z]{1,3}$/.test(sym)) return sym;
+  // Futures and FX carry an "=" — GC=F is gold, USDINR=X the rupee. A commodity
+  // basket is benchmarked against the metal itself, and no cash ticker has one.
+  if (/^[A-Z0-9]+=[A-Z]$/.test(sym)) return sym;
   // An index we have no mapping for: a ".NS" guess would resolve to something
   // else entirely, so return nothing.
   if (exch === "IDX_I") return null;

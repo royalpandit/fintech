@@ -294,8 +294,28 @@ export class FinuerBasketRepository {
     if (!basket) throw new Error("Basket not found");
 
     const exchange = data.exchange?.trim().toUpperCase() || "NSE";
-    const entryPrice =
-      data.cmp ?? (await fetchEntryPrice(data.symbol.trim().toUpperCase(), exchange));
+    const symbol = data.symbol.trim().toUpperCase();
+
+    /*
+     * The starting price comes from the feed, not from the browser.
+     *
+     * This took `data.cmp` when the client sent one, which makes the baseline
+     * every future return is measured against whatever number the page
+     * happened to post. The same feed that computes the basket's performance
+     * sets the price the basket starts from, so the two cannot disagree.
+     *
+     * And a stock the feed cannot price is refused rather than stored. It would
+     * otherwise sit in the basket contributing nothing — dropped from every day
+     * of the comparison, with the basket silently reporting on the weights that
+     * remain, which is exactly the failure the Yahoo-backed stock search was
+     * added to prevent at the point of choosing.
+     */
+    const entryPrice = await fetchEntryPrice(symbol, exchange);
+    if (entryPrice == null) {
+      throw new Error(
+        `No live price for ${symbol} on ${exchange}. Pick the stock from the search so the basket starts from a real price.`,
+      );
+    }
 
     const maxOrder = await prisma.finuerBasketStock.aggregate({
       where: { basketId, deletedAt: null },
@@ -308,7 +328,7 @@ export class FinuerBasketRepository {
       const created = await tx.finuerBasketStock.create({
         data: {
           basketId,
-          symbol: data.symbol.trim().toUpperCase(),
+          symbol,
           stockName: data.stockName.trim(),
           exchange,
           weightPct: newWeight,
