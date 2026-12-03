@@ -41,12 +41,25 @@ const ICONS: Record<BrandSocialKey, IconType> = {
 export default function SocialLinks({
   className = "lp-social",
   size = 15,
+  variant = "footer",
 }: {
   className?: string;
   size?: number;
+  /*
+   * "footer" leans on landing.css, which styles .lp-social and is imported by
+   * the landing page alone. Anywhere inside the app that class resolves to
+   * nothing, so "inline" carries its own styling from the theme tokens and
+   * depends on no stylesheet.
+   */
+  variant?: "footer" | "inline";
 }) {
+  const inline = variant === "inline";
+
   return (
-    <div className={className}>
+    <div
+      className={inline ? undefined : className}
+      style={inline ? { display: "flex", flexWrap: "wrap", gap: 6 } : undefined}
+    >
       {BRAND_SOCIALS.map((social) => {
         const Icon = ICONS[social.key];
         return (
@@ -59,6 +72,21 @@ export default function SocialLinks({
             // link reads as nothing at all to a screen reader.
             aria-label={`${BRAND_NAME} on ${social.label}`}
             title={social.label}
+            style={
+              inline
+                ? {
+                    width: 30,
+                    height: 30,
+                    borderRadius: 7,
+                    border: "1px solid var(--border)",
+                    background: "var(--surface-2)",
+                    color: "var(--text-muted)",
+                    display: "grid",
+                    placeItems: "center",
+                    textDecoration: "none",
+                  }
+                : undefined
+            }
           >
             <Icon size={size} aria-hidden focusable={false} />
           </a>

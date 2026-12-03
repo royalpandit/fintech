@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import FinuerLogo from "@/components/brand/finuer-logo";
+import SocialLinks from "@/components/brand/social-links";
 import { BRAND_NAME } from "@/lib/brand";
 import ThemeToggleMenu from "@/components/theme/theme-toggle-menu";
 import UserThemeToggle from "@/components/theme/user-theme-toggle";
@@ -646,6 +647,12 @@ export default function UserShell({
                 </nav>
               </>
             )}
+
+            {/* Follow links sit above the legal line: on every signed-in page,
+                and from the same list the landing footer renders. */}
+            <div style={{ padding: "0 4px 10px" }}>
+              <SocialLinks variant="inline" size={13} />
+            </div>
 
             {/* Footer links */}
             <div className="us-sidebar-footer">

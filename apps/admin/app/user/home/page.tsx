@@ -1,4 +1,6 @@
 import Link from "next/link";
+import SocialLinks from "@/components/brand/social-links";
+import { BRAND_NAME } from "@/lib/brand";
 import { cookies } from "next/headers";
 import { FiArrowUpRight, FiArrowDownRight } from "react-icons/fi";
 import { prisma } from "@/lib/prisma";
@@ -1203,6 +1205,26 @@ export default async function UserDashboardPage({
               </Link>
             </article>
           )}
+
+          {/* Where the rail ends is where someone has finished reading, which
+              is the moment "follow us" is worth offering. Links come from
+              BRAND_SOCIALS, the same list the footer renders. */}
+          <article
+            style={{
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              borderRadius: 14,
+              padding: 16,
+            }}
+          >
+            <h3 style={{ margin: "0 0 4px", fontSize: 14, fontWeight: 600, color: "var(--text)" }}>
+              Follow {BRAND_NAME}
+            </h3>
+            <p style={{ margin: "0 0 12px", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 }}>
+              Market reads, basket updates and platform news, wherever you already are.
+            </p>
+            <SocialLinks variant="inline" />
+          </article>
         </aside>
       </div>
     </section>
