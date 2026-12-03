@@ -5,7 +5,6 @@ import { useThemeVersion } from "@/lib/use-theme-version";
 import type { Candle } from "@/lib/angelone-types";
 import {
   nseChartLocalization,
-  nseChartRangeLabel,
   nseChartTickMarkFormatter,
   parseCandleTimestampToUnix,
 } from "@/lib/nse-market-time";
@@ -17,6 +16,46 @@ import type { OptionChainData } from "./option-chain-panel";
 import { toHeikinAshi, toRenko } from "./chart-transforms";
 
 export const OI_PROFILE_INDICATOR_ID = "oi-profile";
+
+/*
+ * The reading above the plot: which bar, and what it did.
+ *
+ * A chart that only draws lines makes the reader estimate every value off the
+ * axis. The open, high, low and close of the bar under the cursor are the four
+ * numbers they are actually after, and the convention — one line above the
+ * plot, following the crosshair, falling back to the latest bar when the
+ * pointer is away — is the one every terminal uses.
+ */
+function fmtPrice(n: number): string {
+  if (!Number.isFinite(n)) return "—";
+  // Penny stocks and option premiums lose their move entirely at two decimals.
+  const dp = Math.abs(n) < 10 ? 4 : 2;
+  return n.toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+}
+
+function fmtVolume(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1e7) return `${(n / 1e7).toFixed(2)}Cr`;
+  if (n >= 1e5) return `${(n / 1e5).toFixed(2)}L`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+/** The bar's own date, and its time when the bar is an intraday one. */
+function fmtBarStamp(iso: string): string {
+  const sec = parseCandleTimestampToUnix(iso);
+  if (!Number.isFinite(sec)) return iso.slice(0, 10);
+  const d = new Date(sec * 1000);
+  const date = d.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric",
+  });
+  const time = d.toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
+  });
+  // A daily bar is stamped midnight; printing 00:00 beside its date reads as a
+  // bug rather than as information.
+  return time === "00:00" ? date : `${date} ${time}`;
+}
 
 type LowerPaneId = "volume" | "rsi" | "macd";
 
@@ -76,7 +115,7 @@ type Props = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyFn = (...args: any[]) => any;
-type ChartObj  = { remove: AnyFn; applyOptions: AnyFn; addSeries: AnyFn; timeScale: AnyFn; subscribeClick: AnyFn; takeScreenshot?: AnyFn };
+type ChartObj  = { remove: AnyFn; applyOptions: AnyFn; addSeries: AnyFn; timeScale: AnyFn; subscribeClick: AnyFn; subscribeCrosshairMove: AnyFn; takeScreenshot?: AnyFn };
 type SeriesObj = {
   setData: AnyFn;
   update: AnyFn;
@@ -456,9 +495,11 @@ export default function ChartWidget({
   const hasCustomOsc = customOscIndicators.length > 0;
   const hasLowerPanes = lowerPaneIds.length > 0 || hasCustomOsc;
 
-  // The dates on screen, printed in the corner. The axis can only date a tick
-  // that lands on a day boundary, and the terminal opens on 5-minute candles.
-  const [rangeLabel, setRangeLabel] = useState("");
+  /*
+   * The bar the legend describes: the one under the crosshair, or the latest
+   * when the pointer is away. Null only before the first render.
+   */
+  const [hoverBar, setHoverBar] = useState<Candle | null>(null);
 
   const containerRef  = useRef<HTMLDivElement>(null);
   const mainPaneWrapRef = useRef<HTMLDivElement>(null);
@@ -827,27 +868,21 @@ export default function ChartWidget({
       prevBarCountRef.current = candles.length;
 
       /*
-       * Keep the corner date in step with what is actually on screen.
+       * The legend follows the crosshair.
        *
-       * The visible range is logical — fractional bar indices, and it runs past
-       * both ends into the empty margins — so it is clamped to real candles
-       * before either end is read. No unsubscribe: the chart is removed whole in
-       * this effect's cleanup and takes its listeners with it.
+       * param.time is the bar's own timestamp — the same unix second the series
+       * was given — so the bar is looked up rather than guessed from a pixel.
+       * Off the plot, param.time is undefined, and the legend falls back to the
+       * latest bar, which is what a terminal shows at rest.
+       *
+       * No unsubscribe: the chart is removed whole in this effect's cleanup and
+       * takes its listeners with it.
        */
-      const refreshRangeLabel = () => {
-        try {
-          const r = chart.timeScale().getVisibleLogicalRange?.();
-          if (!r || !candles.length) return setRangeLabel("");
-          const first = candles[Math.min(candles.length - 1, Math.max(0, Math.floor(r.from)))];
-          const last = candles[Math.min(candles.length - 1, Math.max(0, Math.ceil(r.to)))];
-          if (!first || !last) return setRangeLabel("");
-          setRangeLabel(nseChartRangeLabel(candleTime(first), candleTime(last)));
-        } catch {
-          setRangeLabel("");
-        }
-      };
-      chart.timeScale().subscribeVisibleLogicalRangeChange?.(refreshRangeLabel);
-      refreshRangeLabel();
+      const byTime = new Map(candles.map((c) => [candleTime(c), c]));
+      chart.subscribeCrosshairMove((param: { time?: unknown }) => {
+        const t = Number(param?.time);
+        setHoverBar(Number.isFinite(t) ? byTime.get(t) ?? null : null);
+      });
 
       // ── Click handler: H-lines ────────────────────────────────────────────
       chart.subscribeClick((param: { point?: { x: number; y: number }; time?: unknown }) => {
@@ -931,6 +966,29 @@ export default function ChartWidget({
     canvas.style.cursor = map[activeTool] ?? "default";
   }, [activeTool]);
 
+  /*
+   * What the legend reads, and the move it reports.
+   *
+   * The change is against the previous bar's close rather than this bar's open:
+   * that is the number every quote screen shows, and on a gap day the two are
+   * materially different. The first bar of a series has no previous close, so
+   * it falls back to its own open.
+   */
+  const legendBar = hoverBar ?? candles[candles.length - 1] ?? null;
+  const legendIndex = legendBar ? candles.indexOf(legendBar) : -1;
+  const legendPrev = legendIndex > 0 ? candles[legendIndex - 1] : null;
+  const legendBase = legendPrev?.close ?? legendBar?.open ?? null;
+  const legendChange =
+    legendBar && legendBase != null ? legendBar.close - legendBase : null;
+  const legendChangePct =
+    legendChange != null && legendBase ? (legendChange / legendBase) * 100 : null;
+  const legendColor =
+    legendChange == null || legendChange === 0
+      ? "var(--text)"
+      : legendChange > 0
+        ? "#16a34a"
+        : "#dc2626";
+
   if (rawCandles.length === 0) {
     return (
       <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-muted)", fontSize: 13, background: "var(--surface-2)" }}>
@@ -950,19 +1008,41 @@ export default function ChartWidget({
         }}
       >
         <div ref={mainPaneRef} style={{ position: "absolute", inset: 0 }} />
-        {rangeLabel && (
-          // pointerEvents none: the drawing tools own every pixel of the chart,
-          // and a label that swallowed a click would break them in one corner.
+        {legendBar && (
+          /* pointerEvents none: the drawing tools own every pixel of the chart,
+             and a label that swallowed a click would break them in one corner. */
           <div
             style={{
               position: "absolute", top: 6, left: 8, zIndex: 2, pointerEvents: "none",
-              padding: "2px 7px", borderRadius: 5,
+              display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap",
+              maxWidth: "calc(100% - 16px)",
+              padding: "3px 8px", borderRadius: 6,
               border: "1px solid var(--border)", background: "var(--surface-2)",
-              color: "var(--text-muted)", fontSize: 11, fontWeight: 600,
-              letterSpacing: 0.2, opacity: 0.92, whiteSpace: "nowrap",
+              fontSize: 11, fontWeight: 600, letterSpacing: 0.2,
+              opacity: 0.95, whiteSpace: "nowrap",
             }}
           >
-            {rangeLabel}
+            <span style={{ color: "var(--text)" }}>{fmtBarStamp(legendBar.timestamp)}</span>
+            {([["O", legendBar.open], ["H", legendBar.high], ["L", legendBar.low], ["C", legendBar.close]] as const).map(
+              ([label, value]) => (
+                <span key={label} style={{ color: "var(--text-muted)" }}>
+                  {label}{" "}
+                  <span style={{ color: legendColor }}>{fmtPrice(value)}</span>
+                </span>
+              ),
+            )}
+            {legendChange != null && (
+              <span style={{ color: legendColor }}>
+                {legendChange >= 0 ? "+" : ""}
+                {fmtPrice(legendChange)}
+                {legendChangePct != null
+                  ? ` (${legendChange >= 0 ? "+" : ""}${legendChangePct.toFixed(2)}%)`
+                  : ""}
+              </span>
+            )}
+            <span style={{ color: "var(--text-muted)" }}>
+              Vol <span style={{ color: "var(--text)" }}>{fmtVolume(legendBar.volume)}</span>
+            </span>
           </div>
         )}
         <ChartDrawingLayer
