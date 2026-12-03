@@ -27,7 +27,7 @@ type Benchmark = {
   changePct: number | null;
 };
 
-type YahooIndex = { symbol: string; name: string; exchange: string };
+type YahooIndex = { symbol: string; name: string; exchange: string; kind: "index" | "etf" };
 
 const fmtLevel = (n: number | null) =>
   n == null ? "—" : n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -251,8 +251,8 @@ export default function BenchmarksAdminPage() {
           />
         </Field>
         <p style={{ margin: "-6px 0 12px", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.55 }}>
-          Results come from Yahoo&apos;s index search, so the name and the ticker are the feed&apos;s
-          own. Each basket is compared against its benchmark from the basket&apos;s creation date,
+          Results come from Yahoo, so the name and the ticker are the feed&apos;s own — indices
+          first, then Indian ETFs, for a theme with no index of its own. Each basket is compared against its benchmark from the basket&apos;s creation date,
           recalculated after every close.
         </p>
 
@@ -283,6 +283,10 @@ export default function BenchmarksAdminPage() {
                   <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
                     <code>{r.symbol}</code>
                     {r.exchange ? ` · ${r.exchange}` : ""}
+                    {/* An index and a fund tracking it are different series —
+                        the fund carries a fee — so which one is being added is
+                        said rather than left to the ticker. */}
+                    {r.kind === "etf" ? " · ETF" : ""}
                   </div>
                 </div>
                 <Btn onClick={() => add(r)} disabled={adding === r.symbol}>

@@ -215,12 +215,14 @@ export async function getYahooQuotes(
 /* -- Index search --------------------------------------------------------- */
 
 export type YahooIndex = {
-  /** The Yahoo ticker, e.g. "^NSEI". */
+  /** The Yahoo ticker, e.g. "^NSEI" or "NIFTYBEES.NS". */
   symbol: string;
   /** Yahoo's own name for it, e.g. "NIFTY 50". */
   name: string;
   /** Yahoo's exchange label, e.g. "NSE" — for display, not for resolution. */
   exchange: string;
+  /** What it is, so the person choosing can tell them apart. */
+  kind: "index" | "etf";
 };
 
 /**
@@ -263,16 +265,46 @@ async function searchYahoo(query: string): Promise<YahooSearchQuote[]> {
   }
 }
 
+/*
+ * An Indian ETF, as Yahoo files it.
+ *
+ * Yahoo tags Nifty BeES and the rest quoteType EQUITY, not ETF — the ETF filter
+ * returns nothing for any Indian fund — so a benchmark search that trusted the
+ * type could only ever offer indices. The brief asks for the other half: a
+ * Solar basket measured against a solar ETF, a Banking basket against a banking
+ * index or ETF. The name is what actually distinguishes them, and Indian funds
+ * carry "ETF" or the "BeES" suffix in theirs.
+ */
+function looksLikeFund(symbol: string, name: string): boolean {
+  if (!/\.(NS|BO)$/i.test(symbol)) return false;
+  return /ETF|BEES|FUND/i.test(name);
+}
+
+/** Indices and Indian ETFs a basket can be measured against. */
 export async function searchYahooIndices(query: string): Promise<YahooIndex[]> {
   const out: YahooIndex[] = [];
+  const seen = new Set<string>();
+
   for (const row of await searchYahoo(query)) {
-    if (row.quoteType !== "INDEX") continue;
     const symbol = row.symbol?.trim();
     const name = (row.shortname || row.longname)?.trim();
-    if (!symbol || !name) continue;
-    out.push({ symbol, name, exchange: row.exchDisp?.trim() || "" });
+    if (!symbol || !name || seen.has(symbol.toUpperCase())) continue;
+
+    const kind: "index" | "etf" | null =
+      row.quoteType === "INDEX"
+        ? "index"
+        : (row.quoteType === "ETF" || row.quoteType === "EQUITY") && looksLikeFund(symbol, name)
+          ? "etf"
+          : null;
+    if (!kind) continue;
+
+    seen.add(symbol.toUpperCase());
+    out.push({ symbol, name, exchange: row.exchDisp?.trim() || "", kind });
   }
-  return out;
+
+  // Indices first: for most baskets that is the benchmark, and a fund tracking
+  // the same index carries a fee the index does not.
+  return out.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "index" ? -1 : 1));
 }
 
 export type YahooEquity = {
