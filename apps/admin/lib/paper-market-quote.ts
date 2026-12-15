@@ -207,8 +207,30 @@ export async function fetchLiveLtp(input: QuoteInput): Promise<number> {
   return ltp;
 }
 
+/**
+ * The key a paper position is stored under.
+ *
+ * Strips the exchange series suffix ("RELIANCE-EQ" → "RELIANCE") and the Yahoo
+ * venue suffix, so the same security does not open two positions depending on
+ * which screen the order came from.
+ *
+ * It used to take everything before the first hyphen, which is the same thing
+ * for an equity and destroys a derivative: "OPTIDXNIFTY15-12-2026CE25900.00"
+ * became "OPTIDXNIFTY15". The fill price was right — an option leg is priced
+ * from the chain before this runs — but the position was filed under a contract
+ * that does not exist, so it never revalued and a sell came back "Unknown
+ * symbol … pick one from search". You could buy an option and never close it.
+ *
+ * Only the series suffixes NSE and BSE actually publish are removed now, and
+ * only at the end of the symbol.
+ */
 export function normalizePaperSymbol(symbol: string): string {
-  return symbol.trim().toUpperCase().split("-")[0].replace(/\.(NS|BO)$/i, "").replace(/\s+/g, "");
+  return symbol
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "")
+    .replace(/\.(NS|BO)$/i, "")
+    .replace(/-(EQ|BE|BZ|BL|SM|ST|IQ|GB|GS|IV|N[0-9])$/i, "");
 }
 
 /**
