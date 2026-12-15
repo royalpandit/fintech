@@ -94,11 +94,23 @@ export default function HoldingInsightPanel({
         ) : error ? (
           <div className="hi-error">
             <p>{error}</p>
-            {quotaExceeded && !isPro ? (
-              <Link href="/user/subscriptions#finuer-pro">Upgrade to Finuer Pro</Link>
-            ) : !quotaExceeded ? (
+            {/* A Pro user out of replies used to get a dead end — there was
+                nothing to upgrade to. Both plans can buy a top-up now, so the
+                link is the same for everyone and Basic also sees the Pro
+                route, which is the cheaper answer for a heavy user. */}
+            {quotaExceeded ? (
+              <span className="hi-quota-links">
+                <Link href="/user/subscriptions#ai-packs">Buy more replies</Link>
+                {!isPro && (
+                  <>
+                    {" or "}
+                    <Link href="/user/subscriptions#finuer-pro">upgrade to Finuer Pro</Link>
+                  </>
+                )}
+              </span>
+            ) : (
               <button type="button" onClick={() => void run()}>Try again</button>
-            ) : null}
+            )}
           </div>
         ) : !text ? (
           <div className="hi-error">

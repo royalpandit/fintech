@@ -111,7 +111,12 @@ export default function AgentChat({
   const [sessionId, setSessionId] = useState<number>(0);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [quota, setQuota] = useState<{ used: number; limit: number; isPro: boolean } | null>(null);
+  const [quota, setQuota] = useState<{
+    used: number;
+    limit: number;
+    isPro: boolean;
+    credits?: number;
+  } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const {
     fileRef,
@@ -243,7 +248,12 @@ export default function AgentChat({
           const j = await res.json();
           if (j?.error) detail = String(j.error);
           if (j?.code === "AI_QUERY_LIMIT") {
-            setQuota({ used: Number(j.used), limit: Number(j.limit), isPro: Boolean(j.isPro) });
+            setQuota({
+              used: Number(j.used),
+              limit: Number(j.limit),
+              isPro: Boolean(j.isPro),
+              credits: Number(j.credits ?? 0),
+            });
           }
         } catch {
           /* not JSON — keep the status line */
@@ -671,14 +681,33 @@ export default function AgentChat({
               three facts are already on the welcome card above. */}
           {messages.length === 0 && (
             <p className="agent-col agent-composer-hint">
-              3 free AI queries per account · Finuer Pro includes 50/month · 📎 PDF / Word · Powered by {modelLabel}
+              {/* The allowance is set per plan in the admin now, so quoting a
+                  number here would be the one place it could go stale. The line
+                  below carries the real count, straight from the server. */}
+              AI replies from your plan · 📎 PDF / Word · Powered by {modelLabel}
             </p>
           )}
           {quota && (
+            /* Replies left, not replies spent.
+             *
+             * "3/3 used" makes a reader do the subtraction to learn the thing
+             * they care about. Bought replies are counted separately because
+             * they behave differently — they don't reset on the 1st — and the
+             * way to get more is a link, not an instruction. */
             <p className="agent-col agent-composer-hint">
-              AI queries used: {quota.used}/{quota.limit}{quota.isPro ? " this month" : " free"}
-              {!quota.isPro && quota.used >= quota.limit && (
-                <> · <Link href="/user/subscriptions#finuer-pro">Upgrade to Finuer Pro</Link> for 50/month</>
+              {Math.max(0, quota.limit - quota.used)} of {quota.limit} replies left this month
+              {(quota.credits ?? 0) > 0 && <> · {quota.credits} extra in hand</>}
+              {quota.used >= quota.limit && (quota.credits ?? 0) < 1 && (
+                <>
+                  {" "}
+                  · <Link href="/user/subscriptions#ai-packs">Buy more replies</Link>
+                  {!quota.isPro && (
+                    <>
+                      {" or "}
+                      <Link href="/user/subscriptions#finuer-pro">go Pro</Link>
+                    </>
+                  )}
+                </>
               )}
             </p>
           )}

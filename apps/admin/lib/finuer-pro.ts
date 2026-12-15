@@ -25,6 +25,18 @@ export type FinuerPlan = {
   durationDays: number | null;
   features: string[];
   unlocksPremiumBaskets: boolean;
+  /*
+   * What the plan allows, carried with the plan itself.
+   *
+   * These were constants in lib/plan-limits.ts, which meant changing what a
+   * plan includes needed a deploy, and the bullets on the pricing card could
+   * drift from the numbers the code enforced. They are columns now, and they
+   * ride along on every read, so the page and the 403 still agree.
+   */
+  aiQueriesPerMonth: number;
+  communitiesOwned: number;
+  /** Paper-trading ceiling in whole rupees. */
+  paperBalanceCap: number;
   isPurchasable: boolean;
   badge: string | null;
   sortOrder: number;
@@ -38,6 +50,9 @@ type PlanRow = {
   durationDays: number | null;
   features: string[];
   unlocksPremiumBaskets: boolean;
+  aiQueriesPerMonth: number;
+  communitiesOwned: number;
+  paperBalanceCap: bigint | number;
   isPurchasable: boolean;
   badge: string | null;
   sortOrder: number;
@@ -69,6 +84,9 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
       "Markets, watchlists, stocks and crypto",
     ],
     unlocksPremiumBaskets: false,
+    aiQueriesPerMonth: 3,
+    communitiesOwned: 1,
+    paperBalanceCap: 5_00_000,
     isPurchasable: false,
     badge: null,
     sortOrder: 0,
@@ -88,6 +106,9 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
       "Pro-only competitions and priority support",
     ],
     unlocksPremiumBaskets: true,
+    aiQueriesPerMonth: 99,
+    communitiesOwned: 5,
+    paperBalanceCap: 20_00_000,
     isPurchasable: true,
     badge: null,
     sortOrder: 1,
@@ -106,6 +127,9 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
       "₹20 lakh paper-trading balance",
     ],
     unlocksPremiumBaskets: true,
+    aiQueriesPerMonth: 99,
+    communitiesOwned: 5,
+    paperBalanceCap: 20_00_000,
     isPurchasable: true,
     badge: "Best value",
     sortOrder: 2,
@@ -126,6 +150,9 @@ function toPlan(row: PlanRow): FinuerPlan {
     durationDays: row.durationDays,
     features: row.features ?? [],
     unlocksPremiumBaskets: row.unlocksPremiumBaskets,
+    aiQueriesPerMonth: row.aiQueriesPerMonth,
+    communitiesOwned: row.communitiesOwned,
+    paperBalanceCap: Number(row.paperBalanceCap),
     isPurchasable: row.isPurchasable,
     badge: row.badge,
     sortOrder: row.sortOrder,
@@ -140,6 +167,9 @@ const PLAN_SELECT = {
   durationDays: true,
   features: true,
   unlocksPremiumBaskets: true,
+  aiQueriesPerMonth: true,
+  communitiesOwned: true,
+  paperBalanceCap: true,
   isPurchasable: true,
   badge: true,
   sortOrder: true,
@@ -170,6 +200,9 @@ async function seedDefaults() {
       durationDays: p.durationDays,
       features: p.features,
       unlocksPremiumBaskets: p.unlocksPremiumBaskets,
+      aiQueriesPerMonth: p.aiQueriesPerMonth,
+      communitiesOwned: p.communitiesOwned,
+      paperBalanceCap: p.paperBalanceCap,
       isPurchasable: p.isPurchasable,
       badge: p.badge,
       sortOrder: p.sortOrder,

@@ -23,6 +23,15 @@ export type PlanLimits = {
   premiumBaskets: boolean;
 };
 
+/*
+ * The code's numbers are the fallback, not the source.
+ *
+ * Each plan row now carries its own limits so an admin can change what a plan
+ * includes without a deploy. These stay as the answer for a signed-out reader,
+ * for a plan row that predates the columns, and for the moment the database is
+ * unreachable — a quota that fails open is worse than one that falls back to
+ * the smallest allowance.
+ */
 export const BASIC_LIMITS: PlanLimits = {
   communitiesOwned: 1,
   aiQueriesPerMonth: 3,
@@ -41,13 +50,32 @@ export function limitsFor(isPro: boolean): PlanLimits {
   return isPro ? PRO_LIMITS : BASIC_LIMITS;
 }
 
-/** The limits that apply to one user right now, and which plan they are on. */
+/**
+ * The limits that apply to one user right now, and which plan they are on.
+ *
+ * Read off the plan the user actually holds. getFinuerProStatus already
+ * resolves and caches that plan row, so this costs no extra query, and when the
+ * table is unreachable it hands back the code defaults — a quota that falls
+ * back to the smallest allowance is safer than one that fails open.
+ */
 export async function userPlanLimits(
   userId: number | null | undefined,
   role: UserRole | null | undefined,
-): Promise<{ isPro: boolean; limits: PlanLimits }> {
-  const isPro = (await getFinuerProStatus(userId, role)).active;
-  return { isPro, limits: limitsFor(isPro) };
+): Promise<{ isPro: boolean; limits: PlanLimits; planId: string; planLabel: string }> {
+  const status = await getFinuerProStatus(userId, role);
+  const plan = status.plan;
+
+  return {
+    isPro: status.active,
+    limits: {
+      communitiesOwned: plan.communitiesOwned,
+      aiQueriesPerMonth: plan.aiQueriesPerMonth,
+      paperBalanceCap: plan.paperBalanceCap,
+      premiumBaskets: plan.unlocksPremiumBaskets,
+    },
+    planId: status.planId,
+    planLabel: plan.label,
+  };
 }
 
 /** "₹5,00,000" — the form every one of these numbers is quoted in. */

@@ -13,7 +13,34 @@ import { BASIC_LIMITS, PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
 export const FREE_AI_QUERY_LIMIT = BASIC_LIMITS.aiQueriesPerMonth;
 export const PRO_AI_MONTHLY_QUERY_LIMIT = PRO_LIMITS.aiQueriesPerMonth;
 
-export async function reserveUserAiQuery(userId: number, role: UserRole, feature: string) {
+export type AiQuotaResult = {
+  allowed: boolean;
+  /** Replies taken out of this month's plan allowance. */
+  used: number;
+  limit: number;
+  isPro: boolean;
+  /** Bought or granted replies still in hand, after this call. */
+  credits: number;
+  /** True when this reply came out of credits rather than the allowance. */
+  fromCredits: boolean;
+};
+
+/**
+ * Take one reply off the user's allowance, or off their top-up credits.
+ *
+ * The month's plan allowance is spent first and credits only after it — a user
+ * who buys a pack mid-month should not find the pack drained while free replies
+ * sat unused. Credits do not expire when the month turns over: they were paid
+ * for separately from the subscription.
+ *
+ * Both halves happen inside the row lock that already guarded the count, so two
+ * simultaneous questions cannot spend the same last credit twice.
+ */
+export async function reserveUserAiQuery(
+  userId: number,
+  role: UserRole,
+  feature: string,
+): Promise<AiQuotaResult> {
   const { isPro, limits } = await userPlanLimits(userId, role);
   const limit = limits.aiQueriesPerMonth;
   const monthStart = new Date();
@@ -23,25 +50,64 @@ export async function reserveUserAiQuery(userId: number, role: UserRole, feature
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
 
-    const used = await tx.aiLog.count({
-      where: {
-        userId,
-        module: "user_ai_query",
-        // The same window for both plans: a monthly allowance is monthly.
-        createdAt: { gte: monthStart },
-      },
-    });
+    /* Only allowance replies count against the allowance.
+     *
+     * Every reply is logged, including the ones paid for with credits, so a
+     * plain count would read "5 of 3 used" to someone who bought a pack. The
+     * credit rows carry source='credit' and are skipped here; they are still in
+     * ai_logs for billing and for the usage charts.
+     *
+     * The same window applies to both plans: a monthly allowance is monthly. */
+    const [{ count }] = await tx.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*)::bigint AS count
+      FROM ai_logs
+      WHERE user_id = ${userId}
+        AND module = 'user_ai_query'
+        AND created_at >= ${monthStart}
+        AND COALESCE(input_data ->> 'source', '') <> 'credit'
+    `;
+    const used = Number(count);
 
-    if (used >= limit) return { allowed: false, used, limit, isPro };
+    const pref = await tx.userPreference.findUnique({
+      where: { userId },
+      select: { aiQueryCredits: true },
+    });
+    const credits = pref?.aiQueryCredits ?? 0;
+
+    const withinAllowance = used < limit;
+    if (!withinAllowance && credits < 1) {
+      return { allowed: false, used, limit, isPro, credits, fromCredits: false };
+    }
+
+    if (!withinAllowance) {
+      // Guarded on the credit count so a concurrent request cannot push this
+      // negative: the update only lands while there is something left to spend.
+      const spent = await tx.userPreference.updateMany({
+        where: { userId, aiQueryCredits: { gt: 0 } },
+        data: { aiQueryCredits: { decrement: 1 } },
+      });
+      if (spent.count === 0) {
+        return { allowed: false, used, limit, isPro, credits: 0, fromCredits: false };
+      }
+    }
 
     await tx.aiLog.create({
       data: {
         userId,
         module: "user_ai_query",
-        inputData: { feature },
+        // Recorded either way, but a credit reply is marked so the month's
+        // allowance count above skips it.
+        inputData: withinAllowance ? { feature } : { feature, source: "credit" },
       },
     });
 
-    return { allowed: true, used: used + 1, limit, isPro };
+    return {
+      allowed: true,
+      used: withinAllowance ? used + 1 : used,
+      limit,
+      isPro,
+      credits: withinAllowance ? credits : credits - 1,
+      fromCredits: !withinAllowance,
+    };
   });
 }

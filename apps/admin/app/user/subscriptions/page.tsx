@@ -11,6 +11,7 @@ import SubscriptionsBrowser, {
   type SubRow,
 } from "@/components/subscriptions/subscriptions-browser";
 import FinuerProSection from "@/components/subscriptions/finuer-pro-section";
+import AiPacksSection from "@/components/subscriptions/ai-packs-section";
 import { getFinuerProStatus, listPurchasableFinuerPlans } from "@/lib/finuer-pro";
 
 export const dynamic = "force-dynamic";
@@ -211,6 +212,11 @@ export default async function UserSubscriptionsPage() {
           viaRole: proStatus.viaRole,
         }}
       />
+
+      {/* Directly under Pro, because it answers what Pro leaves open: what
+          happens when the month’s replies run out. Renders nothing when no
+          packs are on sale. */}
+      <AiPacksSection />
 
       <div className="subs-grid">
         <SubscriptionsBrowser subs={subRows} purchases={purchaseRows} />

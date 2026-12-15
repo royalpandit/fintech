@@ -20,6 +20,9 @@ type PlanBody = {
   durationDays?: number | string | null;
   features?: unknown;
   unlocksPremiumBaskets?: boolean;
+  aiQueriesPerMonth?: number | string;
+  communitiesOwned?: number | string;
+  paperBalanceCap?: number | string;
   isPurchasable?: boolean;
   isActive?: boolean;
   badge?: string | null;
@@ -50,6 +53,23 @@ function toMoney(v: unknown): number | undefined {
   return Math.round(n * 100) / 100;
 }
 
+/**
+ * An allowance an admin typed. Clamped rather than trusted: a negative ceiling
+ * would lock every user out of the feature it governs, and an accidental extra
+ * zero on the paper-money cap is not something to discover from a support
+ * ticket. Blank means "leave as is".
+ */
+function toAllowance(v: unknown, max: number): number | undefined {
+  if (v === "" || v == null) return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return Math.min(Math.round(n), max);
+}
+
+const MAX_AI_QUERIES = 100_000;
+const MAX_COMMUNITIES = 1_000;
+const MAX_PAPER_BALANCE = 100_00_00_000; // ₹100 crore
+
 function trimOrNull(v: unknown, max: number): string | null | undefined {
   if (v === undefined) return undefined;
   if (v === null) return null;
@@ -76,6 +96,9 @@ export async function GET(req: NextRequest) {
         durationDays: p.durationDays,
         features: p.features,
         unlocksPremiumBaskets: p.unlocksPremiumBaskets,
+        aiQueriesPerMonth: p.aiQueriesPerMonth,
+        communitiesOwned: p.communitiesOwned,
+        paperBalanceCap: Number(p.paperBalanceCap),
         isPurchasable: p.isPurchasable,
         isActive: p.isActive,
         badge: p.badge,
@@ -97,6 +120,9 @@ export async function GET(req: NextRequest) {
         durationDays: p.durationDays,
         features: p.features,
         unlocksPremiumBaskets: p.unlocksPremiumBaskets,
+        aiQueriesPerMonth: p.aiQueriesPerMonth,
+        communitiesOwned: p.communitiesOwned,
+        paperBalanceCap: p.paperBalanceCap,
         isPurchasable: p.isPurchasable,
         isActive: true,
         badge: p.badge,
@@ -139,6 +165,10 @@ export async function POST(req: NextRequest) {
         durationDays: duration,
         features: cleanFeatures(body.features) ?? [],
         unlocksPremiumBaskets: body.unlocksPremiumBaskets ?? price > 0,
+        aiQueriesPerMonth: toAllowance(body.aiQueriesPerMonth, MAX_AI_QUERIES) ?? (price > 0 ? 99 : 3),
+        communitiesOwned: toAllowance(body.communitiesOwned, MAX_COMMUNITIES) ?? (price > 0 ? 5 : 1),
+        paperBalanceCap:
+          toAllowance(body.paperBalanceCap, MAX_PAPER_BALANCE) ?? (price > 0 ? 20_00_000 : 5_00_000),
         isPurchasable: body.isPurchasable ?? price > 0,
         isActive: body.isActive ?? true,
         badge: trimOrNull(body.badge, 40) ?? null,
@@ -173,6 +203,10 @@ export async function PUT(req: NextRequest) {
   const label = body.label === undefined ? undefined : String(body.label).trim();
   if (label !== undefined && !label) return err("label cannot be empty");
 
+  const aiQueries = toAllowance(body.aiQueriesPerMonth, MAX_AI_QUERIES);
+  const communities = toAllowance(body.communitiesOwned, MAX_COMMUNITIES);
+  const paperCap = toAllowance(body.paperBalanceCap, MAX_PAPER_BALANCE);
+
   try {
     const plan = await prisma.finuerPlan.findUnique({ where: { id } });
     if (!plan) return err("Plan not found", 404);
@@ -192,6 +226,11 @@ export async function PUT(req: NextRequest) {
         ...(body.unlocksPremiumBaskets !== undefined && !isFree
           ? { unlocksPremiumBaskets: body.unlocksPremiumBaskets }
           : {}),
+        // The allowances are editable on every plan, Free included — "what is
+        // inside the plan" is the whole point of this editor.
+        ...(aiQueries !== undefined ? { aiQueriesPerMonth: aiQueries } : {}),
+        ...(communities !== undefined ? { communitiesOwned: communities } : {}),
+        ...(paperCap !== undefined ? { paperBalanceCap: paperCap } : {}),
         ...(body.isPurchasable !== undefined && !isFree
           ? { isPurchasable: body.isPurchasable }
           : {}),

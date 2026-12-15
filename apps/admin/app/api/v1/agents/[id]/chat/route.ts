@@ -37,13 +37,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       {
         ok: false,
         code: "AI_QUERY_LIMIT",
+        /* The way out, not just the wall.
+         *
+         * Both plans can now buy top-up replies, so the message points at the
+         * packs; Basic users are also told that Pro comes with more each month,
+         * because for a heavy user the subscription is the cheaper answer. The
+         * figures come from the plan the user is actually on. */
         error: quota.isPro
-          ? `You've used all ${PRO_AI_MONTHLY_QUERY_LIMIT} Finuer Pro AI queries for this month. Your limit resets next month.`
-          : `You've used your ${quota.limit} free AI queries. Upgrade to Finuer Pro for ${PRO_AI_MONTHLY_QUERY_LIMIT} queries per month.`,
+          ? `You've used all ${quota.limit} AI replies in your plan this month. Buy a top-up pack to keep going — your allowance resets on the 1st.`
+          : `You've used your ${quota.limit} AI replies for this month. Buy a top-up pack, or upgrade to Finuer Pro for ${PRO_AI_MONTHLY_QUERY_LIMIT} a month.`,
         used: quota.used,
         limit: quota.limit,
         isPro: quota.isPro,
+        credits: quota.credits,
         upgradeUrl: "/user/subscriptions#finuer-pro",
+        packsUrl: "/user/subscriptions#ai-packs",
       },
       { status: 402 },
     );

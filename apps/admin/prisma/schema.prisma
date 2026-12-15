@@ -2051,6 +2051,9 @@ model UserPreference {
   /// Finuer Pro entitlement (admin-granted until Razorpay is wired).
   finuerProPlanId    String?   @map("finuer_pro_plan_id") @db.VarChar(40)
   finuerProExpiresAt DateTime? @map("finuer_pro_expires_at")
+  /// AI replies bought as a top-up or granted by an admin. Spent only after
+  /// the month's plan allowance, and not reset when the month turns over.
+  aiQueryCredits     Int       @default(0) @map("ai_query_credits")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
@@ -2383,6 +2386,33 @@ enum FinuerPerformanceStatus {
 /// so the existing "free" / "pro_monthly" / "pro_yearly" grants keep resolving
 /// after the catalog moved out of lib/finuer-pro.ts and into this table. Rows are
 /// lazily seeded from the code defaults on first read (see lib/finuer-pro.ts).
+/// An AI-reply top-up, priced by an admin.
+///
+/// The monthly allowance is the plan's. When it runs out mid-month a member
+/// can buy more rather than wait, and what a pack costs and contains is set
+/// here rather than in code — the same reason the plan's own limits moved into
+/// the database.
+///
+/// Credits bought this way do not expire with the month. They were paid for,
+/// and they are spent only after the month's free allowance is used up.
+model AiQueryPack {
+  id        Int      @id @default(autoincrement())
+  slug      String   @unique @db.VarChar(40)
+  label     String   @db.VarChar(120)
+  /// Short line under the title on the buy sheet.
+  tagline   String?  @db.VarChar(200)
+  /// How many AI replies this pack adds.
+  queries   Int
+  priceInr  Decimal  @default(0) @map("price_inr") @db.Decimal(12, 2)
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive, sortOrder])
+  @@map("ai_query_packs")
+}
+
 model FinuerPlan {
   id                    BigInt   @id @default(autoincrement())
   slug                  String   @unique @db.VarChar(40)
@@ -2396,6 +2426,15 @@ model FinuerPlan {
   /// The one field that actually gates anything — premium Finuer Baskets and
   /// pro_members competitions both key off it.
   unlocksPremiumBaskets Boolean  @default(false) @map("unlocks_premium_baskets")
+  /// What the plan allows, editable by an admin rather than compiled in.
+  ///
+  /// These lived as constants in lib/plan-limits.ts, so changing what a plan
+  /// includes meant a deploy — and the pricing page could drift from what the
+  /// code enforced. The numbers now travel with the plan being sold.
+  aiQueriesPerMonth     Int      @default(3) @map("ai_queries_per_month")
+  communitiesOwned      Int      @default(1) @map("communities_owned")
+  /// Paper-trading ceiling in whole rupees.
+  paperBalanceCap       BigInt   @default(500000) @map("paper_balance_cap")
   /// Free is the implicit baseline, not something a user can buy.
   isPurchasable         Boolean  @default(true) @map("is_purchasable")
   isActive              Boolean  @default(true) @map("is_active")
