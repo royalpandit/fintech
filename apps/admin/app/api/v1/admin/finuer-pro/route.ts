@@ -26,11 +26,19 @@ export async function GET(req: NextRequest) {
   if (!auth) return err("Forbidden", 403);
 
   const q = new URL(req.url).searchParams;
-  const lookupId = Number(q.get("userId"));
-  const lookupEmail = q.get("email")?.trim().toLowerCase();
-  if (Number.isFinite(lookupId) || lookupEmail) {
+  /* A missing param is absent, not zero.
+   *
+   * `Number(searchParams.get("userId"))` is 0 when the param is not there —
+   * `Number(null)` is 0, not NaN — so a plain GET of this route entered the
+   * single-user branch looking for user 0 and answered 404 instead of listing
+   * the Pro members. */
+  const rawId = q.get("userId");
+  const lookupId = rawId != null && rawId.trim() !== "" ? Number(rawId) : NaN;
+  const hasId = Number.isFinite(lookupId) && lookupId > 0;
+  const lookupEmail = q.get("email")?.trim().toLowerCase() || undefined;
+  if (hasId || lookupEmail) {
     const user = await prisma.user.findFirst({
-      where: Number.isFinite(lookupId) ? { id: lookupId } : { email: lookupEmail! },
+      where: hasId ? { id: lookupId } : { email: lookupEmail! },
       select: {
         id: true,
         fullName: true,
