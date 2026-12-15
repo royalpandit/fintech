@@ -34,7 +34,8 @@
     "db:plan-copy": "prisma db execute --file scripts/sql/finuer-plan-copy-migration.sql",
     "db:benchmark-catalogue": "prisma db execute --file scripts/sql/finuer-benchmark-catalogue-migration.sql",
     "db:plan-customisation": "prisma db execute --file scripts/sql/plan-customisation-migration.sql",
-    "db:user-access": "prisma db execute --file scripts/sql/user-access-overrides-migration.sql"
+    "db:user-access": "prisma db execute --file scripts/sql/user-access-overrides-migration.sql",
+    "check:exchange": "tsx scripts/check-exchange-resolution.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1106.0",

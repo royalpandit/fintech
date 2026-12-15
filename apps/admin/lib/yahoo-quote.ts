@@ -124,22 +124,30 @@ const num = (v: unknown): number => {
  * on a day both were red. `previousClose` would be right but comes back empty
  * here, so the series is the only honest source.
  *
- * Once trading opens the final bar is the current session and its close tracks
- * the live price, which makes the bar before it yesterday's close. Before the
- * open there is no bar for today and the final one is already what we want.
+ * The last daily bar is always the most recent session — forming while the
+ * market is open, settled once it closes — and `regularMarketPrice` is always
+ * that session's price. So the bar before it is the previous close, in every
+ * case: mid-session, after the close, and over a weekend, where the change
+ * being quoted is the last session's, which is what a reader expects.
+ *
+ * This used to decide by comparing the last bar's close to the live price
+ * within a paisa. The two come from different parts of Yahoo's reply and are
+ * not guaranteed to agree to the paisa on a forming bar; when they differed the
+ * function returned today's own close as the previous one, and the instrument
+ * silently printed a 0% day.
+ *
+ * Exported because the global board and the AI agents' market block each had
+ * their own copy of this reasoning, and one of them still had the
+ * `chartPreviousClose` bug this comment describes.
  */
-function previousCloseFromSeries(
+export function previousCloseFromSeries(
   closes: (number | null)[] | undefined,
-  ltp: number,
   fallback: number,
 ): number {
   const valid = (closes ?? []).filter((c): c is number => c != null && Number.isFinite(c) && c > 0);
-  if (!valid.length) return fallback;
-
-  const last = valid[valid.length - 1]!;
-  const lastBarIsToday = Math.abs(last - ltp) <= Math.max(0.01, ltp * 1e-6);
-  if (!lastBarIsToday) return last;
-  return valid.length >= 2 ? valid[valid.length - 2]! : fallback;
+  if (valid.length >= 2) return valid[valid.length - 2]!;
+  // A single bar is the current session with nothing before it to compare to.
+  return fallback;
 }
 
 async function fetchOne(
@@ -161,7 +169,9 @@ async function fetchOne(
   const bars = result?.indicators?.quote?.[0];
   const prevClose = previousCloseFromSeries(
     bars?.close,
-    ltp,
+    // Only reached when the series has fewer than two bars. `previousClose` is
+    // the right field and `chartPreviousClose` the six-sessions-old one, so
+    // they are tried in that order.
     num(meta?.previousClose ?? meta?.chartPreviousClose),
   );
 

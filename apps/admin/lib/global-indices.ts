@@ -1,6 +1,7 @@
 import "server-only";
 
 import { fetchJson, firstSuccess, type Provider } from "@/lib/provider-failover";
+import { previousCloseFromSeries } from "@/lib/yahoo-quote";
 
 export type GlobalIndex = {
   id: string;
@@ -57,6 +58,7 @@ type YahooChart = {
         chartPreviousClose?: number;
         previousClose?: number;
       };
+      indicators?: { quote?: Array<{ close?: (number | null)[] }> };
     }>;
     error?: { description?: string };
   };
@@ -69,10 +71,24 @@ async function fetchYahooBoard(): Promise<GlobalIndex[]> {
         headers: YAHOO_HEADERS,
         timeoutMs: 8_000,
       });
-      const meta = data.chart?.result?.[0]?.meta;
+      const result = data.chart?.result?.[0];
+      const meta = result?.meta;
       const price = Number(meta?.regularMarketPrice);
       if (!Number.isFinite(price) || price <= 0) throw new Error(`Yahoo empty for ${spec.yahoo}`);
-      const prev = Number(meta?.chartPreviousClose ?? meta?.previousClose ?? 0);
+      /*
+       * The bar before the last one, not `chartPreviousClose`.
+       *
+       * This board asks for range=5d, where `chartPreviousClose` is the close
+       * before the range starts — six sessions old. It was quoting the S&P at
+       * -4.23% on a -0.50% day and printing the Nasdaq red on a day it closed
+       * green. The quote path hit the same bug and was fixed; this one was
+       * missed, so it now shares that function rather than keeping a copy of
+       * the reasoning.
+       */
+      const prev = previousCloseFromSeries(
+        result?.indicators?.quote?.[0]?.close,
+        Number(meta?.previousClose ?? 0),
+      );
       const change = prev ? price - prev : 0;
       const percentChange = prev ? (change / prev) * 100 : 0;
       return {

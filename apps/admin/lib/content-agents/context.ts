@@ -1,4 +1,5 @@
 import "server-only";
+import { previousCloseFromSeries } from "@/lib/yahoo-quote";
 import { withFeedCache } from "@/lib/market-rate-limit";
 
 /*
@@ -121,16 +122,12 @@ async function quote(row: Row): Promise<string | null> {
     const ltp = Number(r?.meta?.regularMarketPrice);
     if (!Number.isFinite(ltp) || ltp <= 0) return null;
 
-    // Same rule the quote path uses: the final daily bar is the live session
-    // once trading opens, so the previous close is the bar before it.
-    const closes = (r?.indicators?.quote?.[0]?.close ?? []).filter(
-      (c): c is number => c != null && Number.isFinite(c),
-    );
-    const last = closes[closes.length - 1];
-    const prev =
-      last != null && Math.abs(last - ltp) <= Math.max(0.01, ltp * 1e-6)
-        ? closes[closes.length - 2]
-        : last;
+    /* The quote path's rule, now shared rather than copied.
+     *
+     * These lines are handed to the model as verified facts and get published,
+     * so a previous close that drifts from the one the app shows is a post that
+     * contradicts the board it sits next to. */
+    const prev = previousCloseFromSeries(r?.indicators?.quote?.[0]?.close, 0);
 
     const pct = prev ? ((ltp - prev) / prev) * 100 : 0;
     const sign = pct >= 0 ? "+" : "";
