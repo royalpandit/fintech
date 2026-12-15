@@ -41,9 +41,24 @@ export default function DonutChart({
     : centerValue;
 
   return (
-    <div style={{ display: "flex", gap: 22, alignItems: "center" }}>
-      <div style={{ position: "relative", flexShrink: 0 }}>
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+    /*
+     * Wraps rather than squeezes.
+     *
+     * This was a two-column flex with a fixed-width ring and a legend on
+     * whatever was left. In a narrow card that left about ninety pixels, and
+     * the legend collapsed into itself: "11 posts" and "24.8%" printed on top
+     * of each other, RELIANCE and HDFCBANK cut off mid-word. Below the legend's
+     * own minimum the whole list now moves under the ring, where it has the
+     * full width of the card.
+     */
+    <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ position: "relative", flexShrink: 0, maxWidth: "100%" }}>
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          style={{ maxWidth: "100%", height: "auto" }}
+        >
           <circle cx={cx} cy={cy} r={radius} fill="none" stroke="var(--surface-2)" strokeWidth={thickness} />
           {total > 0 &&
             slices.map((s, i) => {
@@ -86,7 +101,9 @@ export default function DonutChart({
               pointerEvents: "none",
             }}
           >
-            <div>
+            {/* The hole is about half the ring wide; anything longer is
+                truncated rather than spilling over the arcs. */}
+            <div style={{ maxWidth: size * 0.56, overflow: "hidden" }}>
               {centerTop && (
                 <div
                   style={{
@@ -95,7 +112,11 @@ export default function DonutChart({
                     fontWeight: 600,
                     textTransform: "uppercase",
                     letterSpacing: 0.6,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
                   }}
+                  title={centerTop}
                 >
                   {centerTop}
                 </div>
@@ -118,7 +139,18 @@ export default function DonutChart({
         )}
       </div>
 
-      <ul style={{ margin: 0, padding: 0, listStyle: "none", flex: 1, fontSize: 12 }}>
+      <ul
+        style={{
+          margin: 0,
+          padding: 0,
+          listStyle: "none",
+          // Grows to fill, but never narrower than a readable row — below this
+          // it wraps to its own line instead.
+          flex: "1 1 170px",
+          minWidth: 150,
+          fontSize: 12,
+        }}
+      >
         {slices.map((s, i) => {
           const pct = total > 0 ? (s.value / total) * 100 : 0;
           const isActive = active === i;
@@ -142,12 +174,50 @@ export default function DonutChart({
             >
               <span style={{ width: 8, height: 8, borderRadius: 999, background: s.color, flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, color: "var(--text)", fontSize: 12 }}>{s.label}</div>
+                {/* Truncated with the full name on hover: a cut-off "RELIANC"
+                    is worse than an ellipsis, because it reads as a different
+                    ticker. */}
+                <div
+                  style={{
+                    fontWeight: 600,
+                    color: "var(--text)",
+                    fontSize: 12,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                  title={s.label}
+                >
+                  {s.label}
+                </div>
                 {s.detail && (
-                  <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>{s.detail}</div>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: "var(--text-muted)",
+                      marginTop: 1,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {s.detail}
+                  </div>
                 )}
               </div>
-              <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>
+              {/* Never shrinks, never wraps — this is the column that was
+                  landing on top of the row beside it. */}
+              <span
+                style={{
+                  fontSize: 11,
+                  color: "var(--text-muted)",
+                  fontWeight: 700,
+                  flexShrink: 0,
+                  whiteSpace: "nowrap",
+                  minWidth: 42,
+                  textAlign: "right",
+                }}
+              >
                 {pct.toFixed(1)}%
               </span>
             </li>

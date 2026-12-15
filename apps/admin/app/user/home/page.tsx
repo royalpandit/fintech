@@ -558,10 +558,13 @@ export default async function UserDashboardPage({
                 </h3>
                 <TimeRange baseHref="/user/home" activeKey={range} />
               </div>
+              {/* Taller, so the card is mostly chart rather than mostly
+                  margin — it sits beside the Holdings ring, which is 170px of
+                  ring plus five legend rows. */}
               <AreaChart
                 data={chartData}
                 color="#16a34a"
-                height={240}
+                height={280}
                 valueFormatter={(n) => formatINR(n, true)}
               />
             </article>
