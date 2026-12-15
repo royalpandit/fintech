@@ -9,7 +9,7 @@ import PaperPortfolioSection from "@/components/paper/paper-portfolio-section";
 import PaperTradeForm from "@/components/paper/paper-trade-form";
 import { prisma } from "@/lib/prisma";
 import { computeFinuerScore } from "@/lib/finuer-score";
-import { PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
+import { proPlanLimits, userPlanLimits } from "@/lib/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,12 @@ export default async function AdvisorPaperPage() {
   const wallet = await prisma.virtualWallet.findUnique({ where: { userId: auth.userId } });
   const finuer = await computeFinuerScore(auth.userId);
   // The paper-balance ceiling comes from the plan, not from the score.
-  const { isPro, limits: planLimits } = await userPlanLimits(auth.userId, auth.role);
+  const [{ isPro, limits: planLimits, planLabel }, pro] = await Promise.all([
+    userPlanLimits(auth.userId, auth.role),
+    // What Pro would give, read from the plan on sale rather than a
+    // constant — an admin who reprices Pro changes this line with it.
+    proPlanLimits(),
+  ]);
 
   return (
     <section>
@@ -52,7 +57,9 @@ export default async function AdvisorPaperPage() {
           balance={Number(wallet?.balance ?? 0)}
           cap={planLimits.paperBalanceCap}
           isPro={isPro}
-          proCap={PRO_LIMITS.paperBalanceCap}
+          proCap={pro.limits.paperBalanceCap}
+          planLabel={planLabel}
+          proLabel={pro.label}
         />
         <article className="card" style={{ padding: 18 }}>
           <h3 style={{ margin: "0 0 12px", fontSize: 14, fontWeight: 600 }}>Quick trade</h3>

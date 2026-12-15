@@ -439,6 +439,7 @@ model User {
   devices                 UserDevice[]
   notificationPref        NotificationPreference?
   userPreference          UserPreference?
+  accessOverride          UserAccessOverride?
   priceAlerts             PriceAlert[]
   strategies              StrategyTemplate[]
   invoices                Invoice[]
@@ -2411,6 +2412,35 @@ model AiQueryPack {
 
   @@index([isActive, sortOrder])
   @@map("ai_query_packs")
+}
+
+/// What one user is allowed, where it differs from their plan.
+///
+/// A plan is a product; this is an exception to it. Support hands someone a
+/// bigger paper wallet, a reviewer needs premium baskets without a paid grant,
+/// an abusive account has its community allowance cut to zero — all of which
+/// used to mean either editing the plan everyone else is on, or nothing.
+///
+/// Every column is nullable and null means "whatever the plan says", so a row
+/// here is a sparse patch rather than a second copy of the limits. That matters
+/// when an admin later reprices a plan: the users without an override follow it,
+/// and the ones with an override keep only the specific thing they were given.
+model UserAccessOverride {
+  id                Int      @id @default(autoincrement())
+  userId            Int      @unique @map("user_id")
+  aiQueriesPerMonth Int?     @map("ai_queries_per_month")
+  communitiesOwned  Int?     @map("communities_owned")
+  paperBalanceCap   BigInt?  @map("paper_balance_cap")
+  premiumBaskets    Boolean? @map("premium_baskets")
+  /// Why, in the admin's words. Shown back in the admin, never to the user.
+  note              String?  @db.VarChar(300)
+  setByAdminId      Int?     @map("set_by_admin_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_access_overrides")
 }
 
 model FinuerPlan {

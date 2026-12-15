@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { parseTimePeriod, serializeBasket } from "@/lib/finuer-basket";
 import { finuerBasketRepository } from "@/lib/finuer-basket-repository";
 import { requireAuth } from "@/lib/auth";
-import { lockPremiumBasketPayload, userHasFinuerPro } from "@/lib/finuer-pro";
+import { lockPremiumBasketPayload } from "@/lib/finuer-pro";
+import { proPlanLimits, userUnlocksPremiumBaskets } from "@/lib/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,11 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   }
 
   const auth = await requireAuth(req);
-  const hasPro = await userHasFinuerPro(auth?.userId, auth?.role);
+  const [hasPro, pro] = await Promise.all([
+    userUnlocksPremiumBaskets(auth?.userId, auth?.role),
+    // The lock panel names this plan, so a renamed plan renames the lock.
+    proPlanLimits(),
+  ]);
 
   const timePeriod = parseTimePeriod(req.nextUrl.searchParams.get("time_period"));
   const basket = await finuerBasketRepository.findBasketById(id, true);
@@ -28,6 +33,6 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   return NextResponse.json({
     ok: true,
     data: lockPremiumBasketPayload(serialized as Record<string, unknown>, hasPro),
-    meta: { hasFinuerPro: hasPro },
+    meta: { hasFinuerPro: hasPro, proPlanLabel: pro.label },
   });
 }

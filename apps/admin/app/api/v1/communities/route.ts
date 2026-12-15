@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, err, parseBody } from "@/lib/api-helpers";
 import { requireAuth } from "@/lib/auth";
-import { PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
+import { proPlanLimits, userPlanLimits } from "@/lib/plan-limits";
 import {
   communityInclude,
   serializeCommunity,
@@ -101,15 +101,20 @@ export async function POST(req: NextRequest) {
      * Deleted communities do not count: a user who cleans up after a false
      * start should get that slot back.
      */
-    const { isPro, limits } = await userPlanLimits(auth.userId, auth.role);
+    const { isPro, limits, planLabel } = await userPlanLimits(auth.userId, auth.role);
     const owned = await prisma.group.count({
       where: { createdBy: auth.userId, deletedAt: null },
     });
     if (owned >= limits.communitiesOwned) {
+      // Both the allowance and the plan name come from what the admin set, so
+      // a renamed or reconfigured plan cannot leave this message lying.
+      const pro = isPro ? null : await proPlanLimits();
       return err(
-        isPro
-          ? `Finuer Pro includes up to ${limits.communitiesOwned} communities, and you have ${owned}. Delete one to create another.`
-          : `Finuer Basic includes ${limits.communitiesOwned} community. Upgrade to Finuer Pro for up to ${PRO_LIMITS.communitiesOwned}.`,
+        pro
+          ? `${planLabel} includes ${limits.communitiesOwned} ${
+              limits.communitiesOwned === 1 ? "community" : "communities"
+            }. Upgrade to ${pro.label} for up to ${pro.limits.communitiesOwned}.`
+          : `${planLabel} includes up to ${limits.communitiesOwned} communities, and you have ${owned}. Delete one to create another.`,
         403,
       );
     }

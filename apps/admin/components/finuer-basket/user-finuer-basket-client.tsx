@@ -15,6 +15,7 @@ type BasketType = { id: number; name: string };
 
 export default function UserFinuerBasketClient() {
   const [baskets, setBaskets] = useState<FinuerBasketCardData[]>([]);
+  const [proLabel, setProLabel] = useState("Finuer Pro");
   const [markets, setMarkets] = useState<Market[]>([]);
   const [types, setTypes] = useState<BasketType[]>([]);
   const [marketId, setMarketId] = useState("");
@@ -67,6 +68,7 @@ export default function UserFinuerBasketClient() {
           setBaskets(j.data ?? []);
           if (j.meta?.markets) setMarkets(j.meta.markets);
           if (j.meta?.types) setTypes(j.meta.types);
+          if (j.meta?.proPlanLabel) setProLabel(j.meta.proPlanLabel);
           setLoadError("");
         } else {
           setBaskets([]);
@@ -240,7 +242,12 @@ export default function UserFinuerBasketClient() {
       ) : (
         <div className="finuer-basket-page-grid">
           {visibleBaskets.map((basket) => (
-            <FinuerBasketCard key={basket.id} basket={basket} timePeriod={timePeriod} />
+            <FinuerBasketCard
+              key={basket.id}
+              basket={basket}
+              timePeriod={timePeriod}
+              proLabel={proLabel}
+            />
           ))}
         </div>
       )}

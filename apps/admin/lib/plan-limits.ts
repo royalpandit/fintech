@@ -1,5 +1,6 @@
 import type { UserRole } from "@prisma/client";
-import { getFinuerProStatus } from "@/lib/finuer-pro";
+import { prisma } from "@/lib/prisma";
+import { getFinuerProStatus, listFinuerPlans, type FinuerPlan } from "@/lib/finuer-pro";
 
 /**
  * What each plan actually allows, in one place.
@@ -50,32 +51,139 @@ export function limitsFor(isPro: boolean): PlanLimits {
   return isPro ? PRO_LIMITS : BASIC_LIMITS;
 }
 
+function limitsOfPlan(plan: FinuerPlan): PlanLimits {
+  return {
+    communitiesOwned: plan.communitiesOwned,
+    aiQueriesPerMonth: plan.aiQueriesPerMonth,
+    paperBalanceCap: plan.paperBalanceCap,
+    premiumBaskets: plan.unlocksPremiumBaskets,
+  };
+}
+
+/** Which of a user's limits came from an admin exception rather than their plan. */
+export type OverriddenKeys = { [K in keyof PlanLimits]?: true };
+
+export type UserLimits = {
+  isPro: boolean;
+  limits: PlanLimits;
+  planId: string;
+  planLabel: string;
+  /** The plan's own numbers, before any per-user exception. */
+  planLimits: PlanLimits;
+  overridden: OverriddenKeys;
+};
+
 /**
- * The limits that apply to one user right now, and which plan they are on.
+ * The limits that apply to one user right now.
  *
- * Read off the plan the user actually holds. getFinuerProStatus already
- * resolves and caches that plan row, so this costs no extra query, and when the
- * table is unreachable it hands back the code defaults — a quota that falls
- * back to the smallest allowance is safer than one that fails open.
+ * Two layers: the plan they hold, then any per-user exception an admin set on
+ * top of it. getFinuerProStatus already resolves and caches the plan row, so
+ * the first layer costs no extra query; the second is one lookup by user id,
+ * and a user with no exception is the common case.
+ *
+ * When either table is unreachable this falls back to the plan, and then to the
+ * code defaults for the tier — the smallest allowance is the safe answer, not
+ * an open gate.
  */
 export async function userPlanLimits(
   userId: number | null | undefined,
   role: UserRole | null | undefined,
-): Promise<{ isPro: boolean; limits: PlanLimits; planId: string; planLabel: string }> {
+): Promise<UserLimits> {
   const status = await getFinuerProStatus(userId, role);
-  const plan = status.plan;
-
-  return {
+  const planLimits = limitsOfPlan(status.plan);
+  const base: UserLimits = {
     isPro: status.active,
-    limits: {
-      communitiesOwned: plan.communitiesOwned,
-      aiQueriesPerMonth: plan.aiQueriesPerMonth,
-      paperBalanceCap: plan.paperBalanceCap,
-      premiumBaskets: plan.unlocksPremiumBaskets,
-    },
+    limits: planLimits,
     planId: status.planId,
-    planLabel: plan.label,
+    planLabel: status.plan.label,
+    planLimits,
+    overridden: {},
   };
+
+  if (!userId) return base;
+
+  let row: {
+    aiQueriesPerMonth: number | null;
+    communitiesOwned: number | null;
+    paperBalanceCap: bigint | null;
+    premiumBaskets: boolean | null;
+  } | null = null;
+  try {
+    row = await prisma.userAccessOverride.findUnique({
+      where: { userId },
+      select: {
+        aiQueriesPerMonth: true,
+        communitiesOwned: true,
+        paperBalanceCap: true,
+        premiumBaskets: true,
+      },
+    });
+  } catch {
+    // Table not migrated yet — everyone simply follows their plan.
+    return base;
+  }
+  if (!row) return base;
+
+  /* null means "follow the plan", which is why this is a per-field merge and
+     not a spread: a row that overrides only the paper cap must leave the other
+     three tracking the plan, including after the plan is repriced. */
+  const limits = { ...planLimits };
+  const overridden: OverriddenKeys = {};
+  if (row.aiQueriesPerMonth != null) {
+    limits.aiQueriesPerMonth = row.aiQueriesPerMonth;
+    overridden.aiQueriesPerMonth = true;
+  }
+  if (row.communitiesOwned != null) {
+    limits.communitiesOwned = row.communitiesOwned;
+    overridden.communitiesOwned = true;
+  }
+  if (row.paperBalanceCap != null) {
+    limits.paperBalanceCap = Number(row.paperBalanceCap);
+    overridden.paperBalanceCap = true;
+  }
+  if (row.premiumBaskets != null) {
+    limits.premiumBaskets = row.premiumBaskets;
+    overridden.premiumBaskets = true;
+  }
+
+  return { ...base, limits, overridden };
+}
+
+/**
+ * What upgrading would actually get you.
+ *
+ * Every "upgrade to Pro for ₹20 lakh" line used to quote PRO_LIMITS, so an
+ * admin who changed the Pro plan changed what Pro gives without changing what
+ * the app promises. This reads the plan being sold — the cheapest purchasable
+ * one that unlocks premium, which is what the pricing cards lead with — and
+ * only falls back to the constants when there is nothing to read.
+ */
+export async function proPlanLimits(): Promise<{ limits: PlanLimits; label: string }> {
+  try {
+    const plans = await listFinuerPlans();
+    const pro = plans
+      .filter((p) => p.isPurchasable && p.unlocksPremiumBaskets)
+      .sort((a, b) => a.priceInr - b.priceInr)[0];
+    if (pro) return { limits: limitsOfPlan(pro), label: pro.label };
+  } catch {
+    /* fall through to the constants */
+  }
+  return { limits: PRO_LIMITS, label: "Finuer Pro" };
+}
+
+/**
+ * May this viewer see a premium basket in full?
+ *
+ * Not the same question as "do they have Pro", which is what the gates used to
+ * ask. An admin can now hand one account premium access without inventing a
+ * paid grant for them, or take it away from an account that is abusing it, and
+ * a plan can be configured to include it or not. All three answers arrive here.
+ */
+export async function userUnlocksPremiumBaskets(
+  userId: number | null | undefined,
+  role: UserRole | null | undefined,
+): Promise<boolean> {
+  return (await userPlanLimits(userId, role)).limits.premiumBaskets;
 }
 
 /** "₹5,00,000" — the form every one of these numbers is quoted in. */

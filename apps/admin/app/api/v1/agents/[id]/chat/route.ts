@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { streamGeminiChat } from "@/lib/gemini";
-import { PRO_AI_MONTHLY_QUERY_LIMIT, reserveUserAiQuery } from "@/lib/user-ai-quota";
+import { reserveUserAiQuery } from "@/lib/user-ai-quota";
+import { proPlanLimits } from "@/lib/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const quota = await reserveUserAiQuery(auth.userId, auth.role, "agent_chat");
   if (!quota.allowed) {
+    const pro = quota.isPro ? null : await proPlanLimits();
     return NextResponse.json(
       {
         ok: false,
@@ -45,7 +47,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
          * figures come from the plan the user is actually on. */
         error: quota.isPro
           ? `You've used all ${quota.limit} AI replies in your plan this month. Buy a top-up pack to keep going — your allowance resets on the 1st.`
-          : `You've used your ${quota.limit} AI replies for this month. Buy a top-up pack, or upgrade to Finuer Pro for ${PRO_AI_MONTHLY_QUERY_LIMIT} a month.`,
+          : `You've used your ${quota.limit} AI replies for this month. Buy a top-up pack, or upgrade to ${pro!.label} for ${pro!.limits.aiQueriesPerMonth} a month.`,
         used: quota.used,
         limit: quota.limit,
         isPro: quota.isPro,

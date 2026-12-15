@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, err, parseBody } from "@/lib/api-helpers";
 import { requireAuth } from "@/lib/auth";
-import { formatInr, PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
+import { formatInr, proPlanLimits, userPlanLimits } from "@/lib/plan-limits";
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   const newBalance = Number(wallet.balance) + amount;
 
   /*
-   * The ceiling is the plan's: ₹5 lakh on Basic, ₹20 lakh on Pro.
+   * The ceiling is the plan's, whatever an admin set it to.
    *
    * It used to be the Finuer score — earn 100 points by posting and
    * interacting, then top up to ₹1 crore — which is a different product from
@@ -29,13 +29,16 @@ export async function POST(req: NextRequest) {
    * old score gate and sits above the new cap keeps what it has and simply
    * cannot add to it.
    */
-  const { isPro, limits } = await userPlanLimits(auth.userId, auth.role);
+  const { isPro, limits, planLabel } = await userPlanLimits(auth.userId, auth.role);
   if (newBalance > limits.paperBalanceCap) {
+    // Both halves name the plan the admin configured, so a renamed or repriced
+    // plan cannot leave this message describing one that no longer exists.
+    const pro = isPro ? null : await proPlanLimits();
     return err(
-      isPro
-        ? `Finuer Pro allows a paper balance up to ${formatInr(limits.paperBalanceCap)}.`
-        : `Finuer Basic allows a paper balance up to ${formatInr(limits.paperBalanceCap)}. ` +
-          `Upgrade to Finuer Pro for ${formatInr(PRO_LIMITS.paperBalanceCap)}.`,
+      pro
+        ? `${planLabel} allows a paper balance up to ${formatInr(limits.paperBalanceCap)}. ` +
+          `Upgrade to ${pro.label} for ${formatInr(pro.limits.paperBalanceCap)}.`
+        : `${planLabel} allows a paper balance up to ${formatInr(limits.paperBalanceCap)}.`,
       403,
     );
   }

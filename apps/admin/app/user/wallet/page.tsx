@@ -12,7 +12,7 @@ import {
   type VirtualTradeRow,
 } from "@/lib/virtual-trading";
 import { computeFinuerScore } from "@/lib/finuer-score";
-import { PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
+import { proPlanLimits, userPlanLimits } from "@/lib/plan-limits";
 import FinuerScoreCard from "@/components/paper/finuer-score-card";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +57,12 @@ export default async function WalletPage() {
 
   const finuer = userId ? await computeFinuerScore(userId) : null;
   // The paper-balance ceiling comes from the plan, not from the score.
-  const { isPro, limits: planLimits } = await userPlanLimits(userId, auth?.role);
+  const [{ isPro, limits: planLimits, planLabel }, pro] = await Promise.all([
+    userPlanLimits(userId, auth?.role),
+    // What Pro would give, read from the plan on sale rather than a
+    // constant — an admin who reprices Pro changes this line with it.
+    proPlanLimits(),
+  ]);
 
   return (
     <section>
@@ -156,7 +161,9 @@ export default async function WalletPage() {
               balance={Number(wallet?.balance ?? 0)}
               cap={planLimits.paperBalanceCap}
               isPro={isPro}
-              proCap={PRO_LIMITS.paperBalanceCap}
+              proCap={pro.limits.paperBalanceCap}
+              planLabel={planLabel}
+              proLabel={pro.label}
             />
             <article
               style={{

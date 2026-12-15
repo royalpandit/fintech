@@ -74,6 +74,15 @@ type Props = {
   linkable?: boolean;
   /** List cards: 1Y + benchmark only. Detail header can use compact. */
   variant?: "list" | "compact";
+  /*
+   * The name of the plan that unlocks this, as the admin set it.
+   *
+   * The lock used to say "Finuer Pro" because that is what the plan was called
+   * when the overlay was written. It arrives with the baskets now, so renaming
+   * the plan renames the lock. The default covers the first paint, before the
+   * list has loaded.
+   */
+  proLabel?: string;
 };
 
 export default function FinuerBasketCard({
@@ -81,6 +90,7 @@ export default function FinuerBasketCard({
   timePeriod = "1_year",
   linkable = true,
   variant = "list",
+  proLabel = "Finuer Pro",
 }: Props) {
   const p = basket.performance;
   const outperforming = p.performanceStatus === "outperforming";

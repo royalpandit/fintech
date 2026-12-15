@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { UserRole } from "@/lib/auth";
-import { userHasFinuerPro } from "@/lib/finuer-pro";
+import { userUnlocksPremiumBaskets } from "@/lib/plan-limits";
 import {
   deriveEffectiveStatus,
   getParticipationEnd,
@@ -79,7 +79,9 @@ export class CompetitionRepository {
       isAnalyst: advisorProfile?.professionalType === "research_analyst",
       isCreator: basketCount + postCount + groupCount > 0,
       isFinancialProfessional,
-      hasFinuerPro: await userHasFinuerPro(userId, authRole),
+      // Pro-only competitions key off the same capability as premium
+      // baskets, so a per-user grant opens both rather than half of it.
+      hasFinuerPro: await userUnlocksPremiumBaskets(userId, authRole),
     };
   }
 

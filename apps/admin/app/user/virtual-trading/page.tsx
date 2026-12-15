@@ -11,7 +11,7 @@ import PaperPortfolioSection from "@/components/paper/paper-portfolio-section";
 import DonutChart from "@/components/advisor-ui/donut-chart";
 import { loadPortfolioOverview } from "@/lib/portfolio-overview";
 import { computeFinuerScore } from "@/lib/finuer-score";
-import { PRO_LIMITS, userPlanLimits } from "@/lib/plan-limits";
+import { proPlanLimits, userPlanLimits } from "@/lib/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +44,12 @@ export default async function UserVirtualTradingPage({
   const presetSide = searchParams?.side === "sell" ? "sell" : "buy";
 
   // The paper-balance ceiling comes from the plan, not from the score.
-  const { isPro, limits: planLimits } = await userPlanLimits(auth.userId, auth.role);
+  const [{ isPro, limits: planLimits, planLabel }, pro] = await Promise.all([
+    userPlanLimits(auth.userId, auth.role),
+    // What Pro would give, read from the plan on sale rather than a
+    // constant — an admin who reprices Pro changes this line with it.
+    proPlanLimits(),
+  ]);
 
   const [wallet, finuer, overview] = await Promise.all([
     prisma.virtualWallet.findUnique({ where: { userId: auth.userId } }),
@@ -94,7 +99,9 @@ export default async function UserVirtualTradingPage({
           balance={Number(wallet?.balance ?? 0)}
           cap={planLimits.paperBalanceCap}
           isPro={isPro}
-          proCap={PRO_LIMITS.paperBalanceCap}
+          proCap={pro.limits.paperBalanceCap}
+          planLabel={planLabel}
+          proLabel={pro.label}
         />
         <article
           style={{

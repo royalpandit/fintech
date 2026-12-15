@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FiEdit2, FiPlus, FiTrash2, FiX, FiCheck } from "react-icons/fi";
+import UserAccessPanel from "@/components/super-admin/user-access-panel";
 
 type Plan = {
   id: number;
@@ -1339,6 +1340,9 @@ export default function FinuerProPlansClient() {
           </button>
         </div>
       </article>
+
+      {/* ── Per-user access ── */}
+      <UserAccessPanel />
 
       {/* ── Per-user AI replies ── */}
       <article

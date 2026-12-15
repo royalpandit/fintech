@@ -13,6 +13,16 @@ type Props = {
   isPro: boolean;
   /** Pro's ceiling, quoted to Basic users as the alternative. */
   proCap: number;
+  /*
+   * The plan names, passed in rather than written here.
+   *
+   * An admin can rename a plan, so "Finuer Basic allows up to ₹5 lakh" was two
+   * claims this component could get wrong at once. Both now travel with the
+   * numbers they describe. The defaults only cover a caller that hasn't been
+   * updated yet.
+   */
+  planLabel?: string;
+  proLabel?: string;
 };
 
 function formatINR(n: number) {
@@ -25,6 +35,8 @@ export default function WalletActions({
   cap,
   isPro,
   proCap,
+  planLabel = "Your plan",
+  proLabel = "Finuer Pro",
 }: Props) {
   const router = useRouter();
   const [amount, setAmount] = useState("100000");
@@ -162,8 +174,8 @@ export default function WalletActions({
                   title={
                     exceedsCap
                       ? isPro
-                        ? `Finuer Pro allows up to ${formatINR(cap)}`
-                        : `Finuer Basic allows up to ${formatINR(cap)} — Pro allows ${formatINR(proCap)}`
+                        ? `${planLabel} allows up to ${formatINR(cap)}`
+                        : `${planLabel} allows up to ${formatINR(cap)} — ${proLabel} allows ${formatINR(proCap)}`
                       : undefined
                   }
                   style={{
@@ -187,11 +199,11 @@ export default function WalletActions({
           <p style={{ margin: "0 0 14px", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 }}>
             {isPro ? (
               <>
-                Finuer Pro allows a paper balance up to <strong>{formatINR(cap)}</strong>.
+                {planLabel} allows a paper balance up to <strong>{formatINR(cap)}</strong>.
               </>
             ) : (
               <>
-                Finuer Basic allows up to <strong>{formatINR(cap)}</strong>. Finuer Pro allows{" "}
+                {planLabel} allows up to <strong>{formatINR(cap)}</strong>. {proLabel} allows{" "}
                 <strong>{formatINR(proCap)}</strong>.
               </>
             )}

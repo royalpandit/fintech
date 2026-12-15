@@ -95,6 +95,8 @@ export default function UserFinuerBasketDetailClient() {
   const initialTab = (searchParams.get("tab") as Tab) || "overview";
 
   const [basket, setBasket] = useState<BasketDetail | null>(null);
+  // The name of the plan that unlocks premium baskets, as the admin set it.
+  const [proLabel, setProLabel] = useState("Finuer Pro");
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>(TABS.includes(initialTab) ? initialTab : "overview");
 
@@ -103,7 +105,10 @@ export default function UserFinuerBasketDetailClient() {
       setLoading(true);
       const r = await fetch(`/api/v1/baskets/${id}?time_period=${timePeriod}`);
       const j = await r.json();
-      if (j.ok) setBasket(j.data);
+      if (j.ok) {
+        setBasket(j.data);
+        if (j.meta?.proPlanLabel) setProLabel(j.meta.proPlanLabel);
+      }
       setLoading(false);
     }
     load();
@@ -146,14 +151,21 @@ export default function UserFinuerBasketDetailClient() {
       </div>
 
       <div style={{ marginTop: 12, marginBottom: 16 }}>
-        <FinuerBasketCard basket={basket} timePeriod={timePeriod} linkable={false} variant="compact" />
+        <FinuerBasketCard
+          basket={basket}
+          timePeriod={timePeriod}
+          linkable={false}
+          variant="compact"
+          proLabel={proLabel}
+        />
       </div>
 
       {isLocked ? (
         <div className="user-page-card" style={{ padding: 24, textAlign: "center" }}>
-          <p style={{ margin: "0 0 8px", fontWeight: 700, fontSize: 16 }}>Finuer Pro required</p>
+          <p style={{ margin: "0 0 8px", fontWeight: 700, fontSize: 16 }}>{proLabel} required</p>
           <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)" }}>
-            Holdings, methodology, and full performance for this premium basket are available on Finuer Pro.
+            Holdings, methodology, and full performance for this premium basket are available on{" "}
+            {proLabel}.
           </p>
           <a
             href="/user/subscriptions#finuer-pro"
