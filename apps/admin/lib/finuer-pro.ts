@@ -379,8 +379,18 @@ export function lockPremiumBasketPayload<T extends Record<string, unknown>>(
     benchmarkReturn: null,
     alpha: null,
     excessReturn: null,
+    cumulativeExcess: null,
     beta: null,
-    performanceStatus: "underperforming",
+    /*
+     * A locked basket is not a losing one.
+     *
+     * Every figure above is withheld, and the status used to be hardcoded
+     * "underperforming" — so a premium basket beating its index was publicly
+     * labelled a loser to anyone without Pro. Neutral says nothing, which is
+     * the truth about a card whose numbers are hidden.
+     */
+    performanceStatus: "neutral",
+    benchmarked: false,
   };
 
   return {

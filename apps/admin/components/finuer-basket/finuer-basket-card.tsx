@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatReturnPct, type FinuerBasketTimePeriod } from "@/lib/finuer-basket";
+import BasketSparkline from "./basket-sparkline";
 import BasketCardWatchButton from "@/components/finuer-basket/basket-card-watch-button";
 
 export type FinuerBasketCardData = {
@@ -18,6 +19,8 @@ export type FinuerBasketCardData = {
   lastRebalancedAt?: string | null;
   updatedAt?: string;
   createdAt?: string;
+  /** Recent sessions of the since-inception comparison, for the sparkline. */
+  dailyReturns?: { date: string; basket: number | null; benchmark: number | null }[];
   performance: {
     oneMonthReturn: number | null;
     threeMonthReturn: number | null;
@@ -26,6 +29,8 @@ export type FinuerBasketCardData = {
     threeYearReturn: number | null;
     fiveYearReturn: number | null;
     sinceLaunchReturn: number | null;
+    /** The index over the same span — the other half of the headline. */
+    benchmarkSinceLaunch?: number | null;
     basketReturn: number | null;
     benchmarkReturn: number | null;
     alpha?: number | null;
@@ -34,6 +39,8 @@ export type FinuerBasketCardData = {
     performanceStatus: "outperforming" | "underperforming" | "neutral";
     /** False when the basket has no benchmark to be measured against. */
     benchmarked?: boolean;
+    /** Basket minus benchmark since inception, in percentage points. */
+    cumulativeExcess?: number | null;
   };
 };
 
@@ -80,13 +87,29 @@ export default function FinuerBasketCard({
   const underperforming = p.performanceStatus === "underperforming";
   // A missing benchmark is not a bad result, and must not be shown as one.
   const benchmarked = p.benchmarked !== false;
-  const oneYear = p.oneYearReturn ?? p.basketReturn;
+  /*
+   * The headline is the basket's whole life, not a calendar year.
+   *
+   * A card led with "1 Year Return", which a basket created last week does not
+   * have — so every new basket opened with a dash and nothing to judge. Since
+   * inception is the one figure every basket has from its first session, and it
+   * is also the only span a subscriber could have acted on.
+   */
+  const sinceInception = p.sinceLaunchReturn;
+  const benchSince = p.benchmarkSinceLaunch;
+  const excess = p.cumulativeExcess ?? null;
   const isPremiumLocked = Boolean(basket.locked);
-  const planLabel = basket.requiredPlan === "premium" ? "Premium" : "Free";
-  const planClass =
-    basket.requiredPlan === "premium"
-      ? "finuer-basket-plan-badge finuer-basket-plan-badge--premium"
-      : "finuer-basket-plan-badge finuer-basket-plan-badge--free";
+  /*
+   * Only "Premium" is a badge. "FREE" was on almost every card and in the feed,
+   * saying nothing a reader could act on — a label that appears everywhere
+   * carries no information, and it was competing with the return for attention.
+   */
+  const showPlanBadge = basket.requiredPlan === "premium";
+  const startedOn = basket.createdAt
+    ? new Date(basket.createdAt).toLocaleDateString("en-IN", {
+        day: "numeric", month: "short", year: "numeric",
+      })
+    : null;
 
   const card = (
     <article
@@ -103,7 +126,9 @@ export default function FinuerBasketCard({
           ) : null}
         </div>
         <div className="finuer-basket-card-actions">
-          <span className={planClass}>{planLabel}</span>
+          {showPlanBadge ? (
+            <span className="finuer-basket-plan-badge finuer-basket-plan-badge--premium">Premium</span>
+          ) : null}
           {linkable ? <BasketCardWatchButton basketId={basket.id} /> : null}
         </div>
       </div>
@@ -124,15 +149,15 @@ export default function FinuerBasketCard({
           <div className="finuer-basket-hero-return">
             <div>
               <p className="finuer-basket-hero-return-label">
-                {PERIOD_LABELS[timePeriod] || "1 Year"} Return
+                Since inception{startedOn ? ` · ${startedOn}` : ""}
               </p>
-              <p className={`finuer-basket-hero-return-value${fmtClass(oneYear)}`}>
-                {formatReturnPct(oneYear)}
+              <p className={`finuer-basket-hero-return-value${fmtClass(sinceInception)}`}>
+                {formatReturnPct(sinceInception)}
               </p>
             </div>
-            {/* Three outcomes, not two: level with the index is its own
-                answer, and a basket with no index to measure against is a
-                fourth thing again. */}
+            {/* No verdict on a locked card: its numbers are withheld, so any
+                label would be a claim about data the reader cannot see. */}
+            {isPremiumLocked ? null : (
             <span
               className={`finuer-basket-status-pill ${
                 !benchmarked
@@ -152,8 +177,20 @@ export default function FinuerBasketCard({
                   : underperforming
                     ? "Underperforming"
                     : "Matching benchmark"}
+              {benchmarked && excess != null && excess !== 0
+                ? ` ${excess > 0 ? "+" : ""}${excess.toFixed(1)} pts`
+                : ""}
             </span>
+            )}
           </div>
+
+          {/* The shape of how it got there. A number alone asks to be taken on
+              trust; the line is what makes one basket worth opening. */}
+          {basket.dailyReturns && basket.dailyReturns.length > 1 ? (
+            <div className="finuer-basket-spark">
+              <BasketSparkline rows={basket.dailyReturns} benchmarkName={basket.benchmark} />
+            </div>
+          ) : null}
 
           <div className="finuer-basket-benchmark-box">
             <p className="finuer-basket-benchmark-title">
@@ -161,56 +198,49 @@ export default function FinuerBasketCard({
             </p>
             <div className="finuer-basket-benchmark-compare">
               <div className="finuer-basket-benchmark-stat">
-                <span className="finuer-basket-benchmark-stat-label">Basket (1Y)</span>
-                <span className={`finuer-basket-benchmark-stat-value${fmtClass(oneYear)}`}>
-                  {formatReturnPct(oneYear)}
+                <span className="finuer-basket-benchmark-stat-label">Basket</span>
+                <span className={`finuer-basket-benchmark-stat-value${fmtClass(sinceInception)}`}>
+                  {formatReturnPct(sinceInception)}
                 </span>
               </div>
               <div className="finuer-basket-benchmark-stat">
-                <span className="finuer-basket-benchmark-stat-label">Benchmark (1Y)</span>
-                <span className={`finuer-basket-benchmark-stat-value${fmtClass(p.benchmarkReturn)}`}>
-                  {formatReturnPct(p.benchmarkReturn)}
+                <span className="finuer-basket-benchmark-stat-label">Benchmark</span>
+                <span className={`finuer-basket-benchmark-stat-value${fmtClass(benchSince)}`}>
+                  {formatReturnPct(benchSince)}
                 </span>
               </div>
-              {/* "Excess return", not "Alpha" — this is a plain subtraction with
-                  no risk adjustment, and the old label claimed more than the
-                  maths supported. Real (Jensen's) alpha sits beside it whenever
-                  beta could be measured. */}
-              {p.excessReturn != null ? (
+              {excess != null ? (
                 <div className="finuer-basket-benchmark-stat">
                   <span
                     className="finuer-basket-benchmark-stat-label"
-                    title="Basket return minus benchmark return, before any risk adjustment."
+                    title="Basket return minus benchmark return since inception, in percentage points."
                   >
-                    Excess
+                    Difference
                   </span>
-                  <span className={`finuer-basket-benchmark-stat-value${fmtClass(p.excessReturn)}`}>
-                    {formatReturnPct(p.excessReturn)}
-                  </span>
-                </div>
-              ) : null}
-              {p.alpha != null ? (
-                <div className="finuer-basket-benchmark-stat">
-                  <span
-                    className="finuer-basket-benchmark-stat-label"
-                    title={`Jensen's alpha — return above what this basket's risk level predicted${
-                      p.beta != null ? ` (beta ${p.beta.toFixed(2)})` : ""
-                    }.`}
-                  >
-                    Alpha
-                  </span>
-                  <span className={`finuer-basket-benchmark-stat-value${fmtClass(p.alpha)}`}>
-                    {formatReturnPct(p.alpha)}
+                  <span className={`finuer-basket-benchmark-stat-value${fmtClass(excess)}`}>
+                    {excess > 0 ? "+" : ""}
+                    {excess.toFixed(2)} pts
                   </span>
                 </div>
               ) : null}
             </div>
-            {basket.lastRebalancedAt ? (
-              <p className="finuer-basket-rebalance-note">
-                Last rebalanced {new Date(basket.lastRebalancedAt).toLocaleDateString("en-IN")}
-              </p>
-            ) : null}
           </div>
+
+          {/* Says the card is a door. Without it a reader has to discover that
+              by clicking, which is the thing we want them to do. */}
+          {linkable ? (
+            <div className="finuer-basket-card-cta">
+              <span>
+                {basket.stockCount != null && basket.stockCount > 0
+                  ? `${basket.stockCount} holdings`
+                  : "Holdings"}
+                {basket.lastRebalancedAt
+                  ? ` · rebalanced ${new Date(basket.lastRebalancedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                  : ""}
+              </span>
+              <span className="finuer-basket-card-cta-link">View basket →</span>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

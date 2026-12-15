@@ -29,6 +29,14 @@ const basketIncludeList = {
   ...basketIncludeBase,
   _count: { select: { stocks: { where: { deletedAt: null } } } },
   stocks: { where: { deletedAt: null }, select: { symbol: true, stockName: true } },
+  /*
+   * Enough of the series for the card's sparkline, and no more.
+   *
+   * Sixty sessions is a quarter of trading — the shape a reader needs to decide
+   * whether to open the basket — and at roughly 60 bytes a row it keeps a page
+   * of cards to a few tens of kilobytes rather than the full history each.
+   */
+  dailyReturns: { orderBy: { date: "desc" as const }, take: 60 },
 } satisfies Prisma.FinuerBasketInclude;
 
 const basketIncludeDetail = {
