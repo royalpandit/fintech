@@ -252,14 +252,31 @@ async function build(pack: ContextPack): Promise<string> {
  * not publish on null — a market post with no verified figures is the thing
  * this whole arrangement exists to prevent.
  */
+/**
+ * Does this line actually carry a figure?
+ *
+ * The test used to be `/^\S+\s+[\d.]/` — first word, space, then a digit — which
+ * assumed every label is one word. It is not: "Gold $/oz", "Brent $/bbl",
+ * "Bitcoin $" and "Dollar Index" all put something other than a digit after
+ * their first space, so every commodity and crypto line was thrown away as "not
+ * data" while holding a perfectly good price. Agents 58, 70 and 89 had never
+ * published on those beats — every run ended "live figures were unavailable".
+ *
+ * A heading carries no digits and ends in a colon; a quote line has a number in
+ * it wherever the label happens to end; a headline starts with a bullet.
+ */
+function carriesAFigure(line: string): boolean {
+  const t = line.trim();
+  if (!t || t.endsWith(":")) return false;
+  return t.startsWith("•") || /\d/.test(t);
+}
+
 export async function buildContext(pack: ContextPack): Promise<string | null> {
   if (pack === "none") return "";
   try {
     const text = await withFeedCache(`agent-ctx:${pack}`, 3 * 60_000, 10 * 60_000, () => build(pack));
     // A heading with nothing under it is not data.
-    return text && text.split("\n").filter(l => l.trim().startsWith("•") || l.trim().match(/^\S+\s+[\d.]/)).length > 0
-      ? text
-      : null;
+    return text && text.split("\n").some(carriesAFigure) ? text : null;
   } catch {
     return null;
   }
