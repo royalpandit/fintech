@@ -19,6 +19,36 @@ const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
  */
 const GROUNDING_TOOLS = [{ google_search: {} }];
 
+/*
+ * Remember when search grounding is not on offer.
+ *
+ * Grounding is metered separately from generation and a free-tier key has none
+ * of it, so every turn tried the grounded call, took a 429, and retried without
+ * tools — two upstream round trips per message, for ever, plus a warning in the
+ * log that reads like a fault.
+ *
+ * The first 429 parks grounding for half an hour and the retry carries the
+ * turn. Nothing has to be configured, and a key that gains grounding later
+ * picks it back up on its own once the window lapses.
+ */
+const GROUNDING_COOLDOWN_MS = 30 * 60_000;
+let groundingBlockedUntil = 0;
+
+function groundingAvailable(): boolean {
+  return Date.now() >= groundingBlockedUntil;
+}
+
+function noteGroundingRefused(): void {
+  const first = groundingAvailable();
+  groundingBlockedUntil = Date.now() + GROUNDING_COOLDOWN_MS;
+  if (first) {
+    console.warn(
+      "[Gemini] search grounding refused (429) — answering from the model's own knowledge for the next %d minutes",
+      GROUNDING_COOLDOWN_MS / 60_000,
+    );
+  }
+}
+
 /**
  * Thinking tokens count against maxOutputTokens on these models, and grounding
  * adds a retrieval round trip, so 2048 left very little for the answer itself.
@@ -88,9 +118,9 @@ export function streamGeminiChat(opts: {
          * while the identical request without tools answered fine. An answer
          * from the model's own knowledge is worth having; no answer is not.
          */
-        let res = await send(true);
-        if (res.status === 429) {
-          console.warn("[Gemini] grounding quota spent — retrying without search");
+        let res = await send(groundingAvailable());
+        if (res.status === 429 && groundingAvailable()) {
+          noteGroundingRefused();
           res = await send(false);
         }
 
@@ -176,9 +206,12 @@ export async function geminiChat(opts: {
     });
 
   // Grounding is metered separately and runs out well before generation does.
-  // See the note in streamGeminiChat.
-  let res = await send(true);
-  if (res.status === 429) res = await send(false);
+  // See the note beside GROUNDING_TOOLS.
+  let res = await send(groundingAvailable());
+  if (res.status === 429 && groundingAvailable()) {
+    noteGroundingRefused();
+    res = await send(false);
+  }
 
   const data = await res.json();
   return joinParts(data);
