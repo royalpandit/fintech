@@ -88,7 +88,17 @@ export async function GET(req: NextRequest) {
     });
     return ok({
       plans: plans.map((p) => ({
-        id: p.id,
+        /*
+         * Number, not the BigInt the column is.
+         *
+         * JSON.stringify throws on a BigInt, so this whole response threw —
+         * inside the try, which was there to catch an unmigrated table. The
+         * editor therefore fell back to the built-in defaults, announced
+         * itself "Read-only", disabled every Edit button, and handed out
+         * negative placeholder ids that the save route then rejected with
+         * "id is required". The table had been there all along.
+         */
+        id: Number(p.id),
         slug: p.slug,
         label: p.label,
         tagline: p.tagline,
@@ -177,7 +187,7 @@ export async function POST(req: NextRequest) {
       },
     });
     invalidateFinuerPlanCache();
-    return ok({ created: true, id: created.id, slug: created.slug });
+    return ok({ created: true, id: Number(created.id), slug: created.slug });
   } catch {
     return err("Could not create the plan — run `npm run db:finuer-plans` first", 500);
   }
@@ -241,7 +251,7 @@ export async function PUT(req: NextRequest) {
       },
     });
     invalidateFinuerPlanCache();
-    return ok({ updated: true, id: updated.id, slug: updated.slug, isFree });
+    return ok({ updated: true, id: Number(updated.id), slug: updated.slug, isFree });
   } catch {
     return err("Could not update the plan — run `npm run db:finuer-plans` first", 500);
   }
