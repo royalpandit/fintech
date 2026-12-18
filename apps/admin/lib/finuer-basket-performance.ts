@@ -549,6 +549,28 @@ export async function recalculateBasketPerformance(basketId: number) {
       : []),
   ]);
 
+  /*
+   * The last day each side actually has a figure for — and, for the verdict,
+   * the last day they share.
+   *
+   * This was simply the final row, which assumed both sides settle on the same
+   * calendar day. They do not. The sweep caps every series at the last settled
+   * NSE session, so an Indian basket benchmarked against the S&P has a figure
+   * of its own on that day and a null for the index, whose session has not
+   * opened yet at 17:00 IST. The final row therefore always carried a null
+   * benchmark, `benchmarkSinceLaunch` was always null, and the card said "Not
+   * benchmarked" about a basket with a benchmark and a year of data behind it.
+   *
+   * Each side now reports from its own newest settled day, so neither is hidden
+   * by the other's calendar. The verdict is stricter: it is only computed where
+   * both sides have a figure on the same day, because "beat the index" means
+   * nothing if the two numbers were measured to different dates.
+   */
+  const latestBasketRow = [...dailyRows].reverse().find((r) => r.basketReturnPct != null);
+  const latestBenchRow = [...dailyRows].reverse().find((r) => r.benchmarkReturnPct != null);
+  const latestBothRow = [...dailyRows]
+    .reverse()
+    .find((r) => r.basketReturnPct != null && r.benchmarkReturnPct != null);
   const latest = dailyRows[dailyRows.length - 1];
 
   // Risk-adjusted context for the excess return. Null when the two series do
@@ -576,7 +598,7 @@ export async function recalculateBasketPerformance(basketId: number) {
   // Since launch now means since the basket was created, which is what it
   // sounds like. The entry-price reading is the fallback for a basket whose
   // holdings have no series at all.
-  const sinceLaunchReturn = latest?.basketReturnPct ?? b.since_launch ?? null;
+  const sinceLaunchReturn = latestBasketRow?.basketReturnPct ?? b.since_launch ?? null;
 
   // The index over the same windows and the same days, so a row compares like
   // with like — it is measured from the basket's inception too.
@@ -586,7 +608,7 @@ export async function recalculateBasketPerformance(basketId: number) {
   const benchmarkOneYear = benchWindow(PERIOD_DAYS.oneYear);
   const benchmarkThreeYear = benchWindow(PERIOD_DAYS.threeYear);
   const benchmarkFiveYear = benchWindow(PERIOD_DAYS.fiveYear);
-  const benchmarkSinceLaunch = latest?.benchmarkReturnPct ?? null;
+  const benchmarkSinceLaunch = latestBenchRow?.benchmarkReturnPct ?? null;
 
   /*
    * Judge on the span the basket has actually existed for.
@@ -606,12 +628,11 @@ export async function recalculateBasketPerformance(basketId: number) {
    */
   const comparable = (["fiveYear", "threeYear", "oneYear", "sixMonth", "threeMonth", "oneMonth"] as const)
     .find((w) => b[w] != null && bm[w] != null);
-  const performanceStatus =
-    sinceLaunchReturn != null && benchmarkSinceLaunch != null
-      ? computePerformanceStatus(sinceLaunchReturn, benchmarkSinceLaunch)
-      : comparable
-        ? computePerformanceStatus(b[comparable] ?? null, bm[comparable] ?? null)
-        : computePerformanceStatus(sinceLaunchReturn, benchmarkSinceLaunch);
+  const performanceStatus = latestBothRow
+    ? computePerformanceStatus(latestBothRow.basketReturnPct, latestBothRow.benchmarkReturnPct)
+    : comparable
+      ? computePerformanceStatus(b[comparable] ?? null, bm[comparable] ?? null)
+      : computePerformanceStatus(sinceLaunchReturn, benchmarkSinceLaunch);
 
   const payload = {
     oneMonthReturn,
