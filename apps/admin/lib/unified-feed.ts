@@ -110,6 +110,10 @@ const advisorInclude = {
           sebiRegistrationNo: true,
           profileImageUrl: true,
           professionalType: true,
+          // The card shows a verified tick and a regulator line, so it has to
+          // know whether this author is actually approved — 99% of market
+          // posts are written by ordinary accounts, not advisors.
+          verificationStatus: true,
         },
       },
     },

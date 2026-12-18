@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import TopUpPanel, { type TopUpResult } from "@/components/agents/top-up-panel";
 import {
   DocumentAttachButton,
   DocumentAttachChip,
@@ -117,6 +118,13 @@ export default function AgentChat({
     isPro: boolean;
     credits?: number;
   } | null>(null);
+  /* Buying happens here, not on another page.
+   *
+   * Running out mid-question used to mean following a link to
+   * /user/subscriptions, buying there, then finding the way back and
+   * remembering what was being asked. The panel opens by itself the moment the
+   * server refuses a turn for quota, which is the moment it is wanted. */
+  const [topUpOpen, setTopUpOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const {
     fileRef,
@@ -254,6 +262,7 @@ export default function AgentChat({
               isPro: Boolean(j.isPro),
               credits: Number(j.credits ?? 0),
             });
+            setTopUpOpen(true);
           }
         } catch {
           /* not JSON — keep the status line */
@@ -676,6 +685,23 @@ export default function AgentChat({
               </button>
             </div>
           </div>
+          {topUpOpen && (
+            <TopUpPanel
+              isPro={quota?.isPro ?? false}
+              onClose={() => setTopUpOpen(false)}
+              onPurchased={(r: TopUpResult) => {
+                /* Let them carry straight on. A pack adds credits; a plan
+                   resets the month, so the used count goes back to zero. */
+                setQuota((q) =>
+                  q
+                    ? r.wentPro
+                      ? { ...q, isPro: true, used: 0, credits: r.credits }
+                      : { ...q, credits: r.credits }
+                    : q,
+                );
+              }}
+            />
+          )}
           {/* Only on the empty state. Once you are reading answers this line is
               just a permanent strip of chrome under every reply, and the same
               three facts are already on the welcome card above. */}
@@ -697,16 +723,26 @@ export default function AgentChat({
             <p className="agent-col agent-composer-hint">
               {Math.max(0, quota.limit - quota.used)} of {quota.limit} replies left this month
               {(quota.credits ?? 0) > 0 && <> · {quota.credits} extra in hand</>}
-              {quota.used >= quota.limit && (quota.credits ?? 0) < 1 && (
+              {quota.used >= quota.limit && (quota.credits ?? 0) < 1 && !topUpOpen && (
                 <>
                   {" "}
-                  · <Link href="/user/subscriptions#ai-packs">Buy more replies</Link>
-                  {!quota.isPro && (
-                    <>
-                      {" or "}
-                      <Link href="/user/subscriptions#finuer-pro">go Pro</Link>
-                    </>
-                  )}
+                  ·{" "}
+                  <button
+                    type="button"
+                    onClick={() => setTopUpOpen(true)}
+                    style={{
+                      padding: 0,
+                      border: "none",
+                      background: "none",
+                      color: "#0284C7",
+                      font: "inherit",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      textDecoration: "underline",
+                    }}
+                  >
+                    Buy more replies
+                  </button>
                 </>
               )}
             </p>

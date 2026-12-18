@@ -86,6 +86,7 @@ type FeedPost = {
       sebiRegistrationNo: string | null;
       profileImageUrl?: string | null;
       professionalType?: string | null;
+      verificationStatus?: string | null;
     } | null;
   } | null;
   _count: { reactions: number; comments: number };
@@ -275,6 +276,11 @@ function PostCard({
   const sColor = SENTIMENT_COLORS[postState.sentiment] ?? "#64748b";
   const when = postState.publishedAt ?? postState.createdAt;
 
+  /* Who the author actually is, as opposed to which table the post lives in. */
+  const advisorProfile = postState.advisor?.advisorProfile ?? null;
+  const isApprovedAdvisor = advisorProfile?.verificationStatus === "approved";
+  const professionalType = isApprovedAdvisor ? advisorProfile?.professionalType ?? null : null;
+
   const premium = usePremiumPostUnlock({
     postId: postState.id,
     kind: "market",
@@ -330,20 +336,34 @@ function PostCard({
             <Link href={`/user/advisors/${post.advisor?.id}`} className="sf-post-author sf-adv-author">
               {post.advisor?.fullName}
             </Link>
-            <CheckCircle size={12} style={{ color: "#10b981" }} />
-            {/* What they are — Research Analyst / Portfolio Manager / … */}
-            <ProfessionTag
-              professionalType={post.advisor?.advisorProfile?.professionalType ?? null}
-            />
+            {/*
+              * The tick, the profession and the regulator line are claims, and
+              * this card was making all three about everybody.
+              *
+              * Market posts are keyed by advisor_user_id, but an ordinary
+              * account can write one — and almost every one of them does. Those
+              * posts rendered a green verified tick, an "Investor" pill
+              * (ProfessionTag's fallback when there is no profession on file)
+              * and "SEBI registration pending", which reads as a regulated
+              * person mid-application. None of it was true, and the tick is the
+              * part a reader trusts most.
+              *
+              * Each piece now appears only when the thing it asserts exists.
+              */}
+            {isApprovedAdvisor && <CheckCircle size={12} style={{ color: "#10b981" }} />}
+            {professionalType && <ProfessionTag professionalType={professionalType} />}
           </div>
-          {/* Registration number then timestamp. Interpolating the number raw
-              left a dangling "· 2h ago" for any advisor without one on file. */}
           <div className="sf-post-time sf-adv-byline">
-            <SebiRegNo
-              value={post.advisor?.advisorProfile?.sebiRegistrationNo}
-              fallback="SEBI registration pending"
-            />{" "}
-            · {formatRelativeTime(when)}
+            {isApprovedAdvisor && (
+              <>
+                <SebiRegNo
+                  value={post.advisor?.advisorProfile?.sebiRegistrationNo}
+                  fallback="SEBI registration pending"
+                />{" "}
+                ·{" "}
+              </>
+            )}
+            {formatRelativeTime(when)}
           </div>
         </div>
 

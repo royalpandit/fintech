@@ -178,8 +178,19 @@ export default function SocialPostCard({
               ) : (
                 <span className="sf-post-author">{post.user.fullName}</span>
               )}
-              {/* What they are — the professional's type, or "Investor". */}
-              <ProfessionTag professionalType={post.user.professional_type ?? null} />
+              {/*
+                * Only when there is a profession to name.
+                *
+                * This used to fall back to an "Investor" pill for everyone
+                * without one, which on this feed is almost every author — a
+                * label on every single name tells a reader nothing, and it sat
+                * next to the verified advisors it was supposed to distinguish
+                * them from. The pill now marks the exception, which is what
+                * makes it worth reading.
+                */}
+              {post.user.professional_type && (
+                <ProfessionTag professionalType={post.user.professional_type} />
+              )}
             </div>
             <span className="sf-post-time">{formatRelativeTime(post.created_at)}</span>
           </div>
