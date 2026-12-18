@@ -17,6 +17,7 @@ type PlanBody = {
   label?: string;
   tagline?: string | null;
   priceInr?: number | string;
+  mrpInr?: number | string | null;
   durationDays?: number | string | null;
   features?: unknown;
   unlocksPremiumBaskets?: boolean;
@@ -70,6 +71,22 @@ const MAX_AI_QUERIES = 100_000;
 const MAX_COMMUNITIES = 1_000;
 const MAX_PAPER_BALANCE = 100_00_00_000; // ₹100 crore
 
+/**
+ * The "was" price an admin typed. Blank clears the sale.
+ *
+ * A number at or below the selling price is a slip rather than a discount, so
+ * it is refused here instead of rendering a strike-through on a smaller figure.
+ */
+function toMrp(v: unknown, price: number | undefined): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const rounded = Math.round(n * 100) / 100;
+  if (price != null && rounded <= price) return null;
+  return rounded;
+}
+
 function trimOrNull(v: unknown, max: number): string | null | undefined {
   if (v === undefined) return undefined;
   if (v === null) return null;
@@ -103,6 +120,7 @@ export async function GET(req: NextRequest) {
         label: p.label,
         tagline: p.tagline,
         priceInr: Number(p.priceInr),
+        mrpInr: p.mrpInr == null ? null : Number(p.mrpInr),
         durationDays: p.durationDays,
         features: p.features,
         unlocksPremiumBaskets: p.unlocksPremiumBaskets,
@@ -127,6 +145,7 @@ export async function GET(req: NextRequest) {
         label: p.label,
         tagline: p.tagline,
         priceInr: p.priceInr,
+        mrpInr: p.mrpInr,
         durationDays: p.durationDays,
         features: p.features,
         unlocksPremiumBaskets: p.unlocksPremiumBaskets,
@@ -172,6 +191,7 @@ export async function POST(req: NextRequest) {
         label,
         tagline: trimOrNull(body.tagline, 200) ?? null,
         priceInr: price,
+        mrpInr: toMrp(body.mrpInr, price) ?? null,
         durationDays: duration,
         features: cleanFeatures(body.features) ?? [],
         unlocksPremiumBaskets: body.unlocksPremiumBaskets ?? price > 0,
@@ -221,6 +241,10 @@ export async function PUT(req: NextRequest) {
     const plan = await prisma.finuerPlan.findUnique({ where: { id } });
     if (!plan) return err("Plan not found", 404);
 
+    // Checked against the price being saved, or the one already on the row —
+    // a "was" price under what is being charged is a slip, not a discount.
+    const mrp = toMrp(body.mrpInr, price ?? Number(plan.priceInr));
+
     // The Free baseline is what every non-Pro user resolves to — deactivating or
     // making it purchasable would leave users with no plan to fall back to.
     const isFree = plan.slug === "free";
@@ -231,6 +255,7 @@ export async function PUT(req: NextRequest) {
         label,
         tagline: trimOrNull(body.tagline, 200),
         ...(price !== undefined ? { priceInr: price } : {}),
+        ...(mrp !== undefined ? { mrpInr: mrp } : {}),
         ...(duration !== undefined ? { durationDays: duration } : {}),
         ...(features !== undefined ? { features } : {}),
         ...(body.unlocksPremiumBaskets !== undefined && !isFree

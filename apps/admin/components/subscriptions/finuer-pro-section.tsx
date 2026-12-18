@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FiCheck, FiZap, FiAlertCircle } from "react-icons/fi";
+import { salePrice, rupees } from "@/lib/sale-price";
 
 export type FinuerProPlanCard = {
   id: string;
   label: string;
   tagline: string | null;
   priceInr: number;
+  /** Struck-through "was" price; null when the plan is sold at face value. */
+  mrpInr?: number | null;
   durationDays: number | null;
   features: string[];
   badge: string | null;
@@ -200,10 +203,31 @@ export default function FinuerProSection({
                     {p.badge && <span className="fpro-card-badge">{p.badge}</span>}
                     <h3>{p.label}</h3>
                     {p.tagline && <p className="fpro-card-tagline">{p.tagline}</p>}
-                    <p className="fpro-card-price">
-                      ₹{p.priceInr.toLocaleString("en-IN")}
-                      <span> / {perLabel(p.durationDays)}</span>
-                    </p>
+                    {(() => {
+                      /* Two prices and a badge, from one subtraction.
+                       *
+                       * The saving is worked out from the pair rather than
+                       * stored beside them, so the percentage can never claim
+                       * more than the prices on the same card support. */
+                      const sale = salePrice(p.priceInr, p.mrpInr);
+                      return (
+                        <>
+                          {sale.percentOff != null && (
+                            <p className="fpro-card-sale">
+                              <span className="fpro-card-was">{rupees(sale.was ?? 0)}</span>
+                              <span className="fpro-card-off">{sale.percentOff}% OFF</span>
+                            </p>
+                          )}
+                          <p className="fpro-card-price">
+                            ₹{p.priceInr.toLocaleString("en-IN")}
+                            <span> / {perLabel(p.durationDays)}</span>
+                          </p>
+                          {sale.saves != null && (
+                            <p className="fpro-card-saves">You save {rupees(sale.saves)}</p>
+                          )}
+                        </>
+                      );
+                    })()}
                     <ul className="fpro-card-features">
                       {p.features.map((f, i) => (
                         <li key={`${f}-${i}`}>

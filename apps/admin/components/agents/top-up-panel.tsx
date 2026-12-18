@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FiCheck, FiX, FiZap } from "react-icons/fi";
+import { salePrice, rupees } from "@/lib/sale-price";
 
 /*
  * Buy more replies without leaving the conversation.
@@ -22,6 +23,7 @@ type Pack = {
   tagline: string | null;
   queries: number;
   priceInr: number;
+  mrpInr: number | null;
   perQuery: number;
 };
 
@@ -30,6 +32,7 @@ type Plan = {
   label: string;
   priceInr: number;
   durationDays: number | null;
+  mrpInr?: number | null;
   aiQueriesPerMonth?: number;
   badge: string | null;
   isPurchasable?: boolean;
@@ -49,6 +52,48 @@ function perLabel(days: number | null): string {
   if (days >= 28 && days <= 31) return "month";
   if (days >= 88 && days <= 95) return "quarter";
   return `${days} days`;
+}
+
+/** The green "60% OFF" pill, or nothing when the item is sold at face value. */
+function OffBadge({ price, mrp }: { price: number; mrp: number | null | undefined }) {
+  const sale = salePrice(price, mrp);
+  if (!sale.percentOff) return null;
+  return (
+    <span
+      style={{
+        fontSize: 9.5,
+        fontWeight: 800,
+        padding: "1px 6px",
+        borderRadius: 999,
+        background: "rgba(16,185,129,0.14)",
+        color: "#047857",
+        flexShrink: 0,
+      }}
+    >
+      {sale.percentOff}% OFF
+    </span>
+  );
+}
+
+/**
+ * The price on the buy button, with the saving when there is one.
+ *
+ * On a button there is no room for a second line, so the "was" figure rides
+ * inside it struck through. The percentage goes on the row above, where the
+ * eye lands first.
+ */
+function PriceTag({ price, mrp }: { price: number; mrp: number | null | undefined }) {
+  const sale = salePrice(price, mrp);
+  return (
+    <>
+      {sale.was != null && (
+        <span style={{ opacity: 0.72, textDecoration: "line-through", marginRight: 5, fontWeight: 600 }}>
+          {rupees(sale.was)}
+        </span>
+      )}
+      {rupees(sale.price)}
+    </>
+  );
 }
 
 export default function TopUpPanel({
@@ -221,13 +266,16 @@ export default function TopUpPanel({
               {packs.map((p) => (
                 <div key={p.slug} style={card}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 700 }}>{p.label}</div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+                      {p.label}
+                      <OffBadge price={p.priceInr} mrp={p.mrpInr} />
+                    </div>
                     <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
                       ₹{p.perQuery.toFixed(2)} per reply · never expires
                     </div>
                   </div>
                   <button type="button" style={buy} disabled={busy != null} onClick={() => buyPack(p)}>
-                    {busy === p.slug ? "Adding…" : `₹${p.priceInr.toLocaleString("en-IN")}`}
+                    {busy === p.slug ? "Adding…" : <PriceTag price={p.priceInr} mrp={p.mrpInr} />}
                   </button>
                 </div>
               ))}
@@ -246,6 +294,7 @@ export default function TopUpPanel({
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, fontWeight: 700 }}>
                       {p.label}
+                      <OffBadge price={p.priceInr} mrp={p.mrpInr} />
                       {p.badge && (
                         <span
                           style={{
@@ -275,7 +324,7 @@ export default function TopUpPanel({
                     disabled={busy != null}
                     onClick={() => subscribe(p)}
                   >
-                    {busy === p.id ? "Activating…" : `₹${p.priceInr.toLocaleString("en-IN")}`}
+                    {busy === p.id ? "Activating…" : <PriceTag price={p.priceInr} mrp={p.mrpInr} />}
                   </button>
                 </div>
               ))}

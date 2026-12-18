@@ -22,6 +22,8 @@ type PackView = {
   tagline: string | null;
   queries: number;
   priceInr: number;
+  /** Struck-through "was" price; null when there is no sale. */
+  mrpInr: number | null;
   /** Rupees per reply, for the "best value" comparison on the buy sheet. */
   perQuery: number;
 };
@@ -41,6 +43,7 @@ async function activePacks(): Promise<PackView[]> {
         tagline: p.tagline,
         queries: p.queries,
         priceInr,
+        mrpInr: p.mrpInr == null ? null : Number(p.mrpInr),
         perQuery: p.queries > 0 ? Math.round((priceInr / p.queries) * 100) / 100 : 0,
       };
     });

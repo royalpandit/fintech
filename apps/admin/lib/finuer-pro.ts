@@ -21,6 +21,8 @@ export type FinuerPlan = {
   label: string;
   tagline: string | null;
   priceInr: number;
+  /** Struck-through "was" price; null when the plan is sold at face value. */
+  mrpInr: number | null;
   /** null = forever / free */
   durationDays: number | null;
   features: string[];
@@ -47,6 +49,7 @@ type PlanRow = {
   label: string;
   tagline: string | null;
   priceInr: unknown;
+  mrpInr: unknown;
   durationDays: number | null;
   features: string[];
   unlocksPremiumBaskets: boolean;
@@ -74,6 +77,7 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
     label: "Finuer Basic",
     tagline: "Everything you need to get started",
     priceInr: 0,
+    mrpInr: null,
     durationDays: null,
     features: [
       "Unlimited posts and communities to join",
@@ -96,6 +100,7 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
     label: "Finuer Pro · Monthly",
     tagline: "Full access, billed monthly",
     priceInr: 499,
+    mrpInr: null,
     durationDays: 30,
     features: [
       "Everything in Finuer Basic",
@@ -118,6 +123,7 @@ export const FINUER_PLAN_DEFAULTS: FinuerPlan[] = [
     label: "Finuer Pro · Yearly",
     tagline: "Two months free versus monthly",
     priceInr: 4999,
+    mrpInr: null,
     durationDays: 365,
     features: [
       "Everything in Pro Monthly",
@@ -147,6 +153,7 @@ function toPlan(row: PlanRow): FinuerPlan {
     label: row.label,
     tagline: row.tagline,
     priceInr: Number(row.priceInr),
+    mrpInr: row.mrpInr == null ? null : Number(row.mrpInr),
     durationDays: row.durationDays,
     features: row.features ?? [],
     unlocksPremiumBaskets: row.unlocksPremiumBaskets,
@@ -164,6 +171,7 @@ const PLAN_SELECT = {
   label: true,
   tagline: true,
   priceInr: true,
+  mrpInr: true,
   durationDays: true,
   features: true,
   unlocksPremiumBaskets: true,
@@ -197,6 +205,7 @@ async function seedDefaults() {
       label: p.label,
       tagline: p.tagline,
       priceInr: p.priceInr,
+      mrpInr: p.mrpInr,
       durationDays: p.durationDays,
       features: p.features,
       unlocksPremiumBaskets: p.unlocksPremiumBaskets,

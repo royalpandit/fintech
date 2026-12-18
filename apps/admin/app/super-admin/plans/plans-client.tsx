@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FiEdit2, FiPlus, FiTrash2, FiX, FiCheck } from "react-icons/fi";
 import UserAccessPanel from "@/components/super-admin/user-access-panel";
+import { salePrice, rupees } from "@/lib/sale-price";
 
 type Plan = {
   id: number;
@@ -10,6 +11,7 @@ type Plan = {
   label: string;
   tagline: string | null;
   priceInr: number;
+  mrpInr: number | null;
   durationDays: number | null;
   features: string[];
   unlocksPremiumBaskets: boolean;
@@ -31,6 +33,7 @@ type Pack = {
   tagline: string | null;
   queries: number;
   priceInr: number;
+  mrpInr: number | null;
   isActive: boolean;
   sortOrder: number;
   updatedAt: string | null;
@@ -53,6 +56,7 @@ type Draft = {
   label: string;
   tagline: string;
   priceInr: string;
+  mrpInr: string;
   durationDays: string;
   featuresText: string;
   unlocksPremiumBaskets: boolean;
@@ -70,6 +74,7 @@ const BLANK: Draft = {
   label: "",
   tagline: "",
   priceInr: "0",
+  mrpInr: "",
   durationDays: "30",
   featuresText: "",
   unlocksPremiumBaskets: true,
@@ -88,6 +93,7 @@ type PackDraft = {
   tagline: string;
   queries: string;
   priceInr: string;
+  mrpInr: string;
   isActive: boolean;
   sortOrder: string;
 };
@@ -98,6 +104,7 @@ const BLANK_PACK: PackDraft = {
   tagline: "",
   queries: "50",
   priceInr: "149",
+  mrpInr: "",
   isActive: true,
   sortOrder: "10",
 };
@@ -109,9 +116,69 @@ function toPackDraft(p: Pack): PackDraft {
     tagline: p.tagline ?? "",
     queries: String(p.queries),
     priceInr: String(p.priceInr),
+    mrpInr: p.mrpInr == null ? "" : String(p.mrpInr),
     isActive: p.isActive,
     sortOrder: String(p.sortOrder),
   };
+}
+
+/**
+ * "60% off · saves ₹3,000", under the Was field while it is being typed.
+ *
+ * The admin sets two prices and the discount is derived, so this is the only
+ * place the percentage appears before the plan goes live — and it is the same
+ * function the user-facing cards call, which is what stops the badge and the
+ * price disagreeing.
+ */
+function SaleHint({ price, mrp }: { price: string; mrp: string }) {
+  const sale = salePrice(Number(price) || 0, mrp.trim() === "" ? null : Number(mrp));
+  if (!sale.percentOff) {
+    return (
+      <span style={{ fontSize: 10.5, color: "var(--text-muted)", fontWeight: 500 }}>
+        {mrp.trim() === "" ? "No sale shown" : "Must be above the price — ignored"}
+      </span>
+    );
+  }
+  return (
+    <span style={{ fontSize: 10.5, color: "#047857", fontWeight: 700 }}>
+      {sale.percentOff}% off · saves {rupees(sale.saves ?? 0)}
+    </span>
+  );
+}
+
+/** The struck-through figure and the badge, exactly as a buyer sees them. */
+function SaleMarks({ price, mrp }: { price: number; mrp: number | null }) {
+  const sale = salePrice(price, mrp);
+  if (!sale.percentOff) return null;
+  return (
+    <>
+      <span
+        style={{
+          fontSize: 13,
+          fontWeight: 600,
+          color: "var(--text-muted)",
+          textDecoration: "line-through",
+          marginRight: 7,
+        }}
+      >
+        {rupees(sale.was ?? 0)}
+      </span>
+      <span
+        style={{
+          fontSize: 10,
+          fontWeight: 800,
+          padding: "2px 7px",
+          borderRadius: 999,
+          background: "rgba(16,185,129,0.14)",
+          color: "#047857",
+          marginRight: 7,
+          verticalAlign: "middle",
+        }}
+      >
+        {sale.percentOff}% OFF
+      </span>
+    </>
+  );
 }
 
 /** "₹20,00,000" — the form every rupee figure on this page is quoted in. */
@@ -125,6 +192,7 @@ function toDraft(p: Plan): Draft {
     label: p.label,
     tagline: p.tagline ?? "",
     priceInr: String(p.priceInr),
+    mrpInr: p.mrpInr == null ? "" : String(p.mrpInr),
     durationDays: p.durationDays == null ? "" : String(p.durationDays),
     featuresText: p.features.join("\n"),
     unlocksPremiumBaskets: p.unlocksPremiumBaskets,
@@ -251,6 +319,8 @@ export default function FinuerProPlansClient() {
         label: draft.label.trim(),
         tagline: draft.tagline.trim() || null,
         priceInr: Number(draft.priceInr) || 0,
+        // "" clears the sale; the API refuses a "was" below the price.
+        mrpInr: draft.mrpInr.trim() === "" ? null : Number(draft.mrpInr),
         durationDays: draft.durationDays.trim() === "" ? null : Number(draft.durationDays),
         features: draft.featuresText.split("\n"),
         unlocksPremiumBaskets: draft.unlocksPremiumBaskets,
@@ -354,6 +424,7 @@ export default function FinuerProPlansClient() {
         tagline: packDraft.tagline.trim() || null,
         queries: Number(packDraft.queries) || 0,
         priceInr: Number(packDraft.priceInr) || 0,
+        mrpInr: packDraft.mrpInr.trim() === "" ? null : Number(packDraft.mrpInr),
         isActive: packDraft.isActive,
         sortOrder: Number(packDraft.sortOrder) || 0,
       };
@@ -612,6 +683,9 @@ export default function FinuerProPlansClient() {
                 <p style={{ margin: "0 0 8px", fontSize: 11.5, color: "var(--text-muted)" }}>{p.tagline}</p>
               )}
               <p style={{ margin: "0 0 12px", fontSize: 22, fontWeight: 700, color: "var(--text)" }}>
+                {/* The card mirrors what a buyer sees, so a mistyped "was"
+                    price is caught here rather than on the pricing page. */}
+                <SaleMarks price={p.priceInr} mrp={p.mrpInr} />
                 ₹{p.priceInr.toLocaleString("en-IN")}
                 {p.durationDays ? (
                   <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-muted)" }}> / {p.durationDays}d</span>
@@ -740,7 +814,7 @@ export default function FinuerProPlansClient() {
               />
             </label>
             <label style={labelStyle}>
-              Price (₹)
+              Price (₹) — what they pay
               <input
                 type="number"
                 min={0}
@@ -749,6 +823,19 @@ export default function FinuerProPlansClient() {
                 onChange={(e) => setDraft({ ...draft, priceInr: e.target.value })}
                 style={inputStyle}
               />
+            </label>
+            <label style={labelStyle}>
+              Was (₹) — blank for no sale
+              <input
+                type="number"
+                min={0}
+                step="1"
+                value={draft.mrpInr}
+                onChange={(e) => setDraft({ ...draft, mrpInr: e.target.value })}
+                placeholder="2499"
+                style={inputStyle}
+              />
+              <SaleHint price={draft.priceInr} mrp={draft.mrpInr} />
             </label>
             <label style={labelStyle}>
               Duration (days) — blank = no expiry
@@ -1035,6 +1122,7 @@ export default function FinuerProPlansClient() {
               <p style={{ margin: "0 0 8px", fontSize: 11.5, color: "var(--text-muted)" }}>{pk.tagline}</p>
             )}
             <p style={{ margin: "0 0 2px", fontSize: 20, fontWeight: 700, color: "var(--text)" }}>
+              <SaleMarks price={pk.priceInr} mrp={pk.mrpInr} />
               {inr(pk.priceInr)}
               <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-muted)" }}>
                 {" "}
@@ -1187,7 +1275,7 @@ export default function FinuerProPlansClient() {
               />
             </label>
             <label style={labelStyle}>
-              Price (₹)
+              Price (₹) — what they pay
               <input
                 type="number"
                 min={0}
@@ -1195,6 +1283,18 @@ export default function FinuerProPlansClient() {
                 onChange={(e) => setPackDraft({ ...packDraft, priceInr: e.target.value })}
                 style={inputStyle}
               />
+            </label>
+            <label style={labelStyle}>
+              Was (₹) — blank for no sale
+              <input
+                type="number"
+                min={0}
+                value={packDraft.mrpInr}
+                onChange={(e) => setPackDraft({ ...packDraft, mrpInr: e.target.value })}
+                placeholder="499"
+                style={inputStyle}
+              />
+              <SaleHint price={packDraft.priceInr} mrp={packDraft.mrpInr} />
             </label>
             <label style={labelStyle}>
               Sort order

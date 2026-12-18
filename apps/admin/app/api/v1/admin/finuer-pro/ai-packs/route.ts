@@ -23,6 +23,7 @@ type PackBody = {
   tagline?: string | null;
   queries?: number | string;
   priceInr?: number | string;
+  mrpInr?: number | string | null;
   isActive?: boolean;
   sortOrder?: number | string;
 };
@@ -41,6 +42,22 @@ function toMoney(v: unknown): number | undefined {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) return undefined;
   return Math.round(n * 100) / 100;
+}
+
+/**
+ * The "was" price an admin typed. Blank clears the sale.
+ *
+ * A number at or below the selling price is a slip rather than a discount, so
+ * it is refused here instead of rendering a strike-through on a smaller figure.
+ */
+function toMrp(v: unknown, price: number | undefined): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const rounded = Math.round(n * 100) / 100;
+  if (price != null && rounded <= price) return null;
+  return rounded;
 }
 
 function trimOrNull(v: unknown, max: number): string | null | undefined {
@@ -67,6 +84,7 @@ export async function GET(req: NextRequest) {
         tagline: p.tagline,
         queries: p.queries,
         priceInr: Number(p.priceInr),
+        mrpInr: p.mrpInr == null ? null : Number(p.mrpInr),
         isActive: p.isActive,
         sortOrder: p.sortOrder,
         updatedAt: p.updatedAt.toISOString(),
@@ -111,6 +129,7 @@ export async function POST(req: NextRequest) {
         tagline: trimOrNull(body.tagline, 200) ?? null,
         queries,
         priceInr: price,
+        mrpInr: toMrp(body.mrpInr, price) ?? null,
         isActive: body.isActive ?? true,
         sortOrder: toInt(body.sortOrder) ?? 0,
       },
@@ -156,6 +175,9 @@ export async function PUT(req: NextRequest) {
         tagline: trimOrNull(body.tagline, 200),
         ...(queries !== undefined ? { queries } : {}),
         ...(price !== undefined ? { priceInr: price } : {}),
+        ...(toMrp(body.mrpInr, price ?? Number(pack.priceInr)) !== undefined
+          ? { mrpInr: toMrp(body.mrpInr, price ?? Number(pack.priceInr)) }
+          : {}),
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
         ...(body.sortOrder !== undefined ? { sortOrder: toInt(body.sortOrder) ?? 0 } : {}),
       },

@@ -35,6 +35,7 @@
     "db:benchmark-catalogue": "prisma db execute --file scripts/sql/finuer-benchmark-catalogue-migration.sql",
     "db:plan-customisation": "prisma db execute --file scripts/sql/plan-customisation-migration.sql",
     "db:user-access": "prisma db execute --file scripts/sql/user-access-overrides-migration.sql",
+    "db:sale-price": "prisma db execute --file scripts/sql/sale-price-migration.sql",
     "check:exchange": "tsx scripts/check-exchange-resolution.ts"
   },
   "dependencies": {

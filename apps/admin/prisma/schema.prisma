@@ -2405,6 +2405,8 @@ model AiQueryPack {
   /// How many AI replies this pack adds.
   queries   Int
   priceInr  Decimal  @default(0) @map("price_inr") @db.Decimal(12, 2)
+  /// Struck-through "was" price. null = no sale. See FinuerPlan.mrpInr.
+  mrpInr    Decimal? @map("mrp_inr") @db.Decimal(12, 2)
   isActive  Boolean  @default(true) @map("is_active")
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at")
@@ -2450,6 +2452,11 @@ model FinuerPlan {
   /// Short line under the title on the pricing cards.
   tagline               String?  @db.VarChar(200)
   priceInr              Decimal  @default(0) @map("price_inr") @db.Decimal(12, 2)
+  /// The price this is sold "against" — struck through on the card, with the
+  /// saving worked out from the pair. One number, not a percent beside a price:
+  /// two fields can disagree, and the one on the card is the one people act on.
+  /// null = sold at face value, no sale.
+  mrpInr                Decimal? @map("mrp_inr") @db.Decimal(12, 2)
   /// null = never expires (the Free baseline).
   durationDays          Int?     @map("duration_days")
   features              String[] @default([])

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FiMessageSquare, FiZap } from "react-icons/fi";
+import { salePrice, rupees } from "@/lib/sale-price";
 
 /*
  * Top-up replies, for when the month's allowance runs out.
@@ -23,6 +24,7 @@ type Pack = {
   tagline: string | null;
   queries: number;
   priceInr: number;
+  mrpInr: number | null;
   perQuery: number;
 };
 
@@ -161,10 +163,23 @@ export default function AiPacksSection() {
           <article key={p.slug} className="fpro-card">
             <h3>{p.label}</h3>
             {p.tagline && <p className="fpro-card-tagline">{p.tagline}</p>}
-            <p className="fpro-card-price">
-              ₹{p.priceInr.toLocaleString("en-IN")}
-              <span> / {p.queries} replies</span>
-            </p>
+            {(() => {
+              const sale = salePrice(p.priceInr, p.mrpInr);
+              return (
+                <>
+                  {sale.percentOff != null && (
+                    <p className="fpro-card-sale">
+                      <span className="fpro-card-was">{rupees(sale.was ?? 0)}</span>
+                      <span className="fpro-card-off">{sale.percentOff}% OFF</span>
+                    </p>
+                  )}
+                  <p className="fpro-card-price">
+                    ₹{p.priceInr.toLocaleString("en-IN")}
+                    <span> / {p.queries} replies</span>
+                  </p>
+                </>
+              );
+            })()}
             {/* The per-reply price is the only way to compare two packs of
                 different sizes without doing the division yourself. */}
             <p

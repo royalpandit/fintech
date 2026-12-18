@@ -13303,6 +13303,46 @@ body.agent-chat-active .us-main {
   color: var(--text-muted);
   line-height: 1.45;
 }
+/* ── Sale marks ──────────────────────────────────────────────────────────
+   The struck-through "was" price and the saving sit above the price, not
+   beside it: a reader scanning a column of cards should meet the discount
+   before the number it applies to, and the price itself stays the largest
+   thing on the card. Green, because it is the one claim on these cards that
+   is good news. */
+.fpro-card-sale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 -6px;
+}
+.fpro-card-was {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.fpro-card-off {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+.fpro-card-saves {
+  margin: -6px 0 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #047857;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .fpro-card-off,
+  :root:not([data-theme="light"]) .fpro-card-saves { color: #34d399; }
+}
+:root[data-theme="dark"] .fpro-card-off,
+:root[data-theme="dark"] .fpro-card-saves { color: #34d399; }
+
 .fpro-card-price {
   margin: 10px 0 12px;
   font-size: 24px;

@@ -200,6 +200,7 @@ export default async function UserSubscriptionsPage() {
           label: p.label,
           tagline: p.tagline,
           priceInr: p.priceInr,
+          mrpInr: p.mrpInr,
           durationDays: p.durationDays,
           features: p.features,
           badge: p.badge,
