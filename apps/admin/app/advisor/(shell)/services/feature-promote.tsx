@@ -91,18 +91,9 @@ export default function FeaturePromote() {
   const active = status?.featured;
 
   return (
-    <article
-      className="card"
-      style={{
-        marginBottom: 18,
-        borderColor: active ? "rgba(245,158,11,0.5)" : "var(--border)",
-        background: active
-          ? "linear-gradient(135deg, rgba(245,158,11,0.06), var(--surface))"
-          : "var(--surface)",
-      }}
-    >
+    <article className="card" style={{ marginBottom: 18 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-        <FiStar size={16} style={{ color: "#f59e0b" }} />
+        <FiStar size={16} style={{ color: "var(--text-muted)" }} />
         <h3 style={{ margin: 0 }}>Featured Analyst promotion</h3>
         {active && (
           <span
@@ -110,70 +101,77 @@ export default function FeaturePromote() {
               padding: "2px 9px",
               borderRadius: 999,
               fontSize: 10,
-              fontWeight: 800,
-              textTransform: "uppercase",
-              background: "rgba(245,158,11,0.16)",
-              color: "#b45309",
+              fontWeight: 700,
+              background: "var(--surface-2)",
+              color: "var(--text-muted)",
             }}
           >
-            Active
+            Active until {fmt(status?.featuredUntil ?? null)}
           </span>
         )}
       </div>
-      <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.5 }}>
-        Get your profile pinned to the top of the <strong>Trades</strong> page and the Featured Analysts
-        rail — more visibility, more subscribers.{" "}
-        {active
-          ? `You're featured until ${fmt(status?.featuredUntil ?? null)}.`
-          : "Payment is bypassed while we finish billing integration."}
+      <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
+        Pin your profile to the top of Trades and the Featured Analysts rail.
+        Prices are set by super-admin under Sponsorship.
       </p>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        {tiers.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-muted)" }}>
-            No promotion tiers are available right now.
-          </p>
-        ) : (
-          tiers.map((t) => (
+      {tiers.length === 0 ? (
+        <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>
+          No promotion tiers are available right now.
+        </p>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+          {tiers.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => buy(t.id)}
               disabled={busy != null}
-              className="btn-primary"
               title={t.tagline ?? undefined}
               style={{
-                padding: "9px 16px",
-                fontSize: 13,
-                fontWeight: 700,
+                textAlign: "left",
+                padding: "12px 14px",
+                borderRadius: 12,
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
                 cursor: busy ? "wait" : "pointer",
-                background: "#f59e0b",
+                color: "var(--text)",
               }}
             >
-              {busy === t.id
-                ? "Activating…"
-                : `${active ? "Extend" : "Feature"} · ${t.label} · ${inr(t.priceInr)}`}
-              {t.badge ? ` · ${t.badge}` : ""}
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>{t.label}</span>
+                {t.badge ? (
+                  <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text-muted)" }}>{t.badge}</span>
+                ) : null}
+              </div>
+              <div style={{ marginTop: 6, fontSize: 16, fontWeight: 700, letterSpacing: -0.3 }}>
+                {busy === t.id ? "Activating…" : inr(t.priceInr)}
+              </div>
+              <div style={{ marginTop: 2, fontSize: 12, color: "var(--text-muted)" }}>
+                {active ? "Extend" : "Feature"}
+                {t.tagline ? ` · ${t.tagline}` : ""}
+              </div>
             </button>
-          ))
-        )}
-        {active && (
-          <button
-            type="button"
-            onClick={cancel}
-            disabled={busy != null}
-            style={{
-              padding: "9px 12px",
-              fontSize: 13,
-              border: "none",
-              background: "none",
-              color: "var(--text-muted)",
-              cursor: busy ? "wait" : "pointer",
-            }}
-          >
-            {busy === "cancel" ? "Removing…" : "Remove"}
-          </button>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
+      {active && (
+        <button
+          type="button"
+          onClick={cancel}
+          disabled={busy != null}
+          style={{
+            marginTop: 10,
+            padding: 0,
+            fontSize: 13,
+            border: "none",
+            background: "none",
+            color: "var(--text-muted)",
+            cursor: busy ? "wait" : "pointer",
+          }}
+        >
+          {busy === "cancel" ? "Removing…" : "Remove placement"}
+        </button>
+      )}
 
       {error && (
         <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--danger, #dc2626)" }} role="alert">

@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { FiArrowLeft } from "react-icons/fi";
+import { FiArrowLeft, FiSearch, FiX } from "react-icons/fi";
 import PostAccessSelector from "@/components/posts/post-access-selector";
 import BoostPicker from "@/components/posts/boost-picker";
 import RecipientPicker from "@/components/posts/recipient-picker";
@@ -27,6 +27,13 @@ type Sentiment = "bullish" | "bearish" | "neutral";
 type RiskLevel = "low" | "medium" | "high";
 type EntryType = "market" | "exact" | "range";
 
+type StockHit = {
+  tradingSymbol: string;
+  symbolName: string;
+  exchange: string;
+  price: number | null;
+};
+
 export default function NewPostPage() {
   const router = useRouter();
   const [title, setTitle] = useState("");
@@ -34,6 +41,12 @@ export default function NewPostPage() {
   const [assetType, setAssetType] = useState<AssetType>("equity");
   const [marketSymbol, setMarketSymbol] = useState("");
   const [exchange, setExchange] = useState("NSE");
+  const [symbolQuery, setSymbolQuery] = useState("");
+  const [symbolHits, setSymbolHits] = useState<StockHit[]>([]);
+  const [symbolSearching, setSymbolSearching] = useState(false);
+  const [symbolOpen, setSymbolOpen] = useState(false);
+  const [pickedPrice, setPickedPrice] = useState<number | null>(null);
+  const [symbolPicked, setSymbolPicked] = useState(false);
   const [sentiment, setSentiment] = useState<Sentiment>("bullish");
   const [riskLevel, setRiskLevel] = useState<RiskLevel>("medium");
   const [timeframe, setTimeframe] = useState("");
@@ -68,6 +81,52 @@ export default function NewPostPage() {
   }, []);
   const toggleService = (id: number) =>
     setServiceIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  useEffect(() => {
+    if (assetType !== "equity") return;
+    const query = symbolQuery.trim();
+    if (query.length < 2 || symbolPicked) {
+      setSymbolHits([]);
+      setSymbolSearching(false);
+      return;
+    }
+    setSymbolSearching(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/v1/advisor/stock-search?q=${encodeURIComponent(query)}`, {
+          cache: "no-store",
+          credentials: "include",
+        });
+        const json = await res.json();
+        setSymbolHits(json.ok === false ? [] : (json.data ?? []));
+      } catch {
+        setSymbolHits([]);
+      } finally {
+        setSymbolSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [symbolQuery, symbolPicked, assetType]);
+
+  function pickStock(hit: StockHit) {
+    setMarketSymbol(hit.tradingSymbol);
+    setExchange(hit.exchange === "BSE" ? "BSE" : "NSE");
+    setPickedPrice(hit.price);
+    setSymbolPicked(true);
+    setSymbolQuery(`${hit.tradingSymbol} · ${hit.symbolName}`);
+    setSymbolHits([]);
+    setSymbolOpen(false);
+  }
+
+  function clearStock() {
+    setMarketSymbol("");
+    setExchange("NSE");
+    setPickedPrice(null);
+    setSymbolPicked(false);
+    setSymbolQuery("");
+    setSymbolHits([]);
+    setSymbolOpen(false);
+  }
 
   // Only SEBI-tier professionals may post Entry/Target/SL (buy-sell) calls — the
   // API enforces this; here we hide the trade fields for everyone else. Optimistic
@@ -127,6 +186,11 @@ export default function NewPostPage() {
 
   const doSubmit = async (asDraft: boolean) => {
     setError("");
+
+    if (assetType === "equity" && (!symbolPicked || !marketSymbol.trim() || pickedPrice == null || pickedPrice <= 0)) {
+      setError("Search and pick a listed stock with a live price. A typed symbol cannot be posted.");
+      return;
+    }
 
     if (isTradePost && disclaimer.trim().length < 20) {
       setError("Trade calls need a disclaimer of at least 20 characters.");
@@ -276,27 +340,94 @@ export default function NewPostPage() {
                 </select>
               </div>
               <div>
-                <label className="metric-label">Symbol</label>
-                <div style={{ display: "grid", gridTemplateColumns: "90px 1fr", gap: 8 }}>
-                  <select
-                    className="input"
-                    value={exchange}
-                    onChange={(e) => setExchange(e.target.value)}
-                    aria-label="Exchange"
-                  >
-                    <option value="NSE">NSE</option>
-                    <option value="BSE">BSE</option>
-                    <option value="MCX">MCX</option>
-                    <option value="NFO">NFO</option>
-                    <option value="CDS">CDS</option>
-                  </select>
+                <label className="metric-label">Symbol{assetType === "equity" ? " *" : ""}</label>
+                {assetType === "equity" ? (
+                  <div style={{ position: "relative" }}>
+                    <FiSearch
+                      size={15}
+                      style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }}
+                    />
+                    <input
+                      className="input"
+                      value={symbolQuery}
+                      onChange={(e) => {
+                        setSymbolQuery(e.target.value);
+                        setSymbolPicked(false);
+                        setMarketSymbol("");
+                        setPickedPrice(null);
+                        setSymbolOpen(true);
+                      }}
+                      onFocus={() => setSymbolOpen(true)}
+                      placeholder="Search stocks… HDFCBANK, RELIANCE"
+                      autoComplete="off"
+                      style={{ paddingLeft: 34, paddingRight: 36 }}
+                    />
+                    {symbolQuery ? (
+                      <button
+                        type="button"
+                        onClick={clearStock}
+                        aria-label="Clear symbol"
+                        style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", border: "none", background: "transparent", color: "var(--text-muted)", cursor: "pointer" }}
+                      >
+                        <FiX size={15} />
+                      </button>
+                    ) : null}
+                    {symbolOpen && symbolQuery.trim().length >= 2 && !symbolPicked ? (
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: "calc(100% + 6px)",
+                          left: 0,
+                          right: 0,
+                          zIndex: 20,
+                          background: "var(--surface)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 12,
+                          boxShadow: "0 16px 44px rgba(0,0,0,0.16)",
+                          maxHeight: 260,
+                          overflowY: "auto",
+                        }}
+                      >
+                        {symbolSearching ? (
+                          <p style={{ margin: 0, padding: "12px 14px", fontSize: 13, color: "var(--text-muted)" }}>Searching…</p>
+                        ) : null}
+                        {!symbolSearching && symbolHits.length === 0 ? (
+                          <p style={{ margin: 0, padding: "12px 14px", fontSize: 13, color: "var(--text-muted)" }}>No matches.</p>
+                        ) : null}
+                        {symbolHits.map((hit) => (
+                          <button
+                            key={`${hit.exchange}-${hit.tradingSymbol}`}
+                            type="button"
+                            onClick={() => pickStock(hit)}
+                            disabled={hit.price == null}
+                            style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderBottom: "1px solid var(--border)", background: "none", cursor: hit.price == null ? "not-allowed" : "pointer", padding: "10px 14px", opacity: hit.price == null ? 0.55 : 1 }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--text)" }}>{hit.tradingSymbol}</span>
+                              <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "var(--surface-2)", color: "var(--text-muted)" }}>{hit.exchange}</span>
+                              <span style={{ marginLeft: "auto", fontSize: 12, fontWeight: 700, color: hit.price == null ? "#ef4444" : "var(--text)" }}>
+                                {hit.price == null ? "no price" : `₹${hit.price.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>{hit.symbolName}</div>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    <p style={{ margin: "6px 0 0", fontSize: 12, color: symbolPicked && pickedPrice != null ? "var(--text-muted)" : "var(--text-muted)" }}>
+                      {symbolPicked && pickedPrice != null
+                        ? `${exchange}:${marketSymbol} · live ₹${pickedPrice.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+                        : "Pick a listed stock. Without a live price the post is not created."}
+                    </p>
+                  </div>
+                ) : (
                   <input
                     className="input"
                     value={marketSymbol}
                     onChange={(e) => setMarketSymbol(e.target.value.toUpperCase())}
-                    placeholder="e.g. HDFCBANK"
+                    placeholder="Symbol"
                   />
-                </div>
+                )}
               </div>
               <div>
                 <label className="metric-label">Market sentiment *</label>

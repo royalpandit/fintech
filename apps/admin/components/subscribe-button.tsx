@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AdvisorServicesPickerModal from "@/components/advisor-services-picker-modal";
 import SubscribeServiceModal, { type AdvisorServiceCard } from "@/components/subscribe-service-modal";
-import SubscribePlansModal from "@/components/subscribe-plans-modal";
 
 export default function SubscribeButton({
   advisorId,
@@ -19,11 +18,9 @@ export default function SubscribeButton({
   const [subscribed, setSubscribed] = useState(initialSubscribed);
   const [showPicker, setShowPicker] = useState(false);
   const [singleService, setSingleService] = useState<AdvisorServiceCard | null>(null);
-  const [showLegacyPlans, setShowLegacyPlans] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const availableServices = services.filter((s) => s.canSubscribe && !s.isSubscribed);
-  const hasServices = availableServices.length > 0;
 
   function openSubscribe() {
     if (availableServices.length === 1) {
@@ -32,9 +29,7 @@ export default function SubscribeButton({
     }
     if (availableServices.length > 1) {
       setShowPicker(true);
-      return;
     }
-    setShowLegacyPlans(true);
   }
 
   async function unsubscribe() {
@@ -97,17 +92,6 @@ export default function SubscribeButton({
         />
       )}
 
-      {showLegacyPlans && !hasServices && (
-        <SubscribePlansModal
-          advisorId={advisorId}
-          onClose={() => setShowLegacyPlans(false)}
-          onSubscribed={() => {
-            setSubscribed(true);
-            setShowLegacyPlans(false);
-            router.refresh();
-          }}
-        />
-      )}
     </>
   );
 }

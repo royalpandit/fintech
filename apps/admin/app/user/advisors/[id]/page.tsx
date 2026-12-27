@@ -18,6 +18,11 @@ import {
 import { computeAnalystPerformance } from "@/lib/trades";
 import { can } from "@/lib/capabilities";
 import MessageAdvisorButton from "./MessageAdvisorButton";
+import AdvisorServicesList from "@/components/advisor-services-list";
+import type { AdvisorServiceCard } from "@/components/subscribe-service-modal";
+import { categoryLabel, yearlySavingsPct } from "@/lib/service-categories";
+import { userOwnedServiceIds } from "@/lib/subscription-services";
+import { hasActiveAdvisorAccess } from "@/lib/subscription-services-server";
 
 export const dynamic = "force-dynamic";
 
@@ -54,18 +59,19 @@ export default async function PublicAdvisorProfile({ params }: { params: { id: s
   const advisor = await prisma.user.findFirst({
     where: {
       id: advisorUserId,
-      role: "advisor",
       deletedAt: null,
-      advisorProfile: { verificationStatus: "approved" },
     },
     select: {
       id: true,
       fullName: true,
+      role: true,
+      avatarUrl: true,
       createdAt: true,
       advisorProfile: {
         select: {
           sebiRegistrationNo: true,
           professionalType: true,
+          verificationStatus: true,
           verificationDetails: true,
           experienceYears: true,
           bio: true,
@@ -77,7 +83,77 @@ export default async function PublicAdvisorProfile({ params }: { params: { id: s
     },
   });
 
-  if (!advisor || !advisor.advisorProfile) notFound();
+  if (!advisor) notFound();
+
+  const isApprovedAdvisor =
+    advisor.role === "advisor" && advisor.advisorProfile?.verificationStatus === "approved";
+
+  if (!isApprovedAdvisor || !advisor.advisorProfile) {
+    const posts = await prisma.marketPost.findMany({
+      where: {
+        advisorUserId: advisor.id,
+        deletedAt: null,
+        complianceStatus: "approved",
+        audience: "public",
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: {
+        id: true,
+        title: true,
+        content: true,
+        createdAt: true,
+        marketSymbol: true,
+      },
+    });
+
+    return (
+      <section>
+        <Link href="/user/feed" className="user-page-back-link" style={{ marginBottom: 16 }}>
+          <span className="user-page-back-icon"><FiArrowLeft size={14} /></span>
+          Back to feed
+        </Link>
+        <article className="card" style={{ padding: 24 }}>
+          <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+            <ProfileAvatar
+              src={advisor.avatarUrl}
+              name={advisor.fullName}
+              size={56}
+              radius={14}
+              fontSize={18}
+            />
+            <div>
+              <h1 className="page-title" style={{ margin: 0 }}>{advisor.fullName}</h1>
+              <p className="page-subtitle" style={{ margin: "4px 0 0" }}>
+                Member since {advisor.createdAt.toLocaleDateString("en-IN", { month: "short", year: "numeric" })}
+              </p>
+            </div>
+          </div>
+        </article>
+        <h2 style={{ margin: "22px 0 12px", fontSize: 16, fontWeight: 700 }}>Posts</h2>
+        {posts.length === 0 ? (
+          <p style={{ color: "var(--text-muted)", fontSize: 14 }}>No public posts yet.</p>
+        ) : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {posts.map((post) => (
+              <Link
+                key={post.id}
+                href={`/user/markets/${post.id}?from=feed`}
+                className="card"
+                style={{ padding: 16, textDecoration: "none", color: "inherit" }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: 4 }}>{post.title}</div>
+                <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 13 }}>
+                  {post.marketSymbol ? `${post.marketSymbol} · ` : ""}
+                  {post.content.slice(0, 160)}
+                </p>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   const professionalType = advisor.advisorProfile.professionalType;
   const professionalDetails = professionalDetailsFromUnknown(advisor.advisorProfile.verificationDetails);
@@ -100,15 +176,46 @@ export default async function PublicAdvisorProfile({ params }: { params: { id: s
       )
     : false;
 
-  const isSubscribed =
-    offersSubscriptions && auth
-      ? (
-          await prisma.subscription.findUnique({
-            where: { userId_advisorUserId: { userId: auth.userId, advisorUserId } },
-            select: { status: true },
-          })
-        )?.status === "active"
-      : false;
+  const serviceRows = offersSubscriptions
+    ? await prisma.subscriptionService.findMany({
+        where: { advisorUserId, isActive: true, paused: false },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        include: {
+          _count: {
+            select: {
+              subscriptions: {
+                where: { status: "active", OR: [{ endDate: null }, { endDate: { gt: new Date() } }] },
+              },
+            },
+          },
+        },
+      })
+    : [];
+
+  const ownedServiceIds = auth
+    ? await userOwnedServiceIds(auth.userId, advisorUserId)
+    : new Set<number>();
+
+  const serviceCards: AdvisorServiceCard[] = serviceRows.map((s) => {
+    const monthly = Number(s.price);
+    const yearly = s.yearlyPrice != null ? Number(s.yearlyPrice) : monthly * 12;
+    return {
+      id: s.id,
+      name: s.name,
+      categoryLabel: categoryLabel(s.category),
+      description: s.description ?? "",
+      monthlyPrice: monthly,
+      yearlyPrice: yearly,
+      yearlySavingsPct: yearlySavingsPct(monthly, s.yearlyPrice != null ? yearly : null),
+      offerFreeTrial: s.hasTrial,
+      subscriberCount: s._count.subscriptions,
+      isSubscribed: ownedServiceIds.has(s.id),
+      canSubscribe: !ownedServiceIds.has(s.id),
+    };
+  });
+
+  const hasServices = serviceCards.length > 0;
+  const isSubscribed = auth ? await hasActiveAdvisorAccess(auth.userId, advisorUserId) : false;
 
   const thirty = new Date();
   thirty.setDate(thirty.getDate() - 30);
@@ -282,10 +389,16 @@ export default async function PublicAdvisorProfile({ params }: { params: { id: s
                 <MessageAdvisorButton
                   advisorId={advisorUserId}
                   isFollowing={isFollowing}
-                  allowsSubscribe={offersSubscriptions}
+                  isSubscribed={isSubscribed}
+                  allowsSubscribe={offersSubscriptions && hasServices}
+                  services={serviceCards}
                 />
-                {offersSubscriptions ? (
-                  <SubscribeButton advisorId={advisorUserId} initialSubscribed={isSubscribed} />
+                {offersSubscriptions && hasServices ? (
+                  <SubscribeButton
+                    advisorId={advisorUserId}
+                    initialSubscribed={isSubscribed}
+                    services={serviceCards}
+                  />
                 ) : null}
               </>
             ) : (
@@ -444,6 +557,10 @@ export default async function PublicAdvisorProfile({ params }: { params: { id: s
           </p>
         </article>
       )}
+
+      {offersSubscriptions ? (
+        <AdvisorServicesList services={serviceCards} advisorName={advisor.fullName} />
+      ) : null}
 
       {/* Posts feed */}
       <h2 style={{ margin: "0 0 14px", fontSize: 18, fontWeight: 600, color: "var(--text)" }}>

@@ -5,18 +5,19 @@ import { useRouter } from "next/navigation";
 import { FiMessageCircle } from "react-icons/fi";
 import AdvisorServicesPickerModal from "@/components/advisor-services-picker-modal";
 import SubscribeServiceModal, { type AdvisorServiceCard } from "@/components/subscribe-service-modal";
-import SubscribePlansModal from "@/components/subscribe-plans-modal";
 
 type Props = {
   advisorId: number;
   isFollowing?: boolean;
+  isSubscribed?: boolean;
   services?: AdvisorServiceCard[];
-  /** When false (e.g. listed companies), never open Subscribe modals. */
+  /** When false, chat stays closed and no subscribe picker opens. */
   allowsSubscribe?: boolean;
 };
 
 export default function MessageAdvisorButton({
   advisorId,
+  isSubscribed = false,
   services = [],
   allowsSubscribe = true,
 }: Props) {
@@ -24,13 +25,11 @@ export default function MessageAdvisorButton({
   const [loading, setLoading] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [singleService, setSingleService] = useState<AdvisorServiceCard | null>(null);
-  const [showLegacyPlans, setShowLegacyPlans] = useState(false);
   const [error, setError] = useState("");
 
   const availableServices = allowsSubscribe
     ? services.filter((s) => s.canSubscribe && !s.isSubscribed)
     : [];
-  const hasServices = availableServices.length > 0;
 
   async function tryOpenChat(): Promise<"ok" | "gated" | "error"> {
     try {
@@ -52,19 +51,15 @@ export default function MessageAdvisorButton({
   }
 
   function openSubscribeFlow() {
-    if (!allowsSubscribe) {
-      setError("This profile does not offer subscriptions. You can follow them instead.");
+    if (!allowsSubscribe || availableServices.length === 0) {
+      setError("This analyst has not created a subscription, so messaging is not available.");
       return;
     }
     if (availableServices.length === 1) {
       setSingleService(availableServices[0]);
       return;
     }
-    if (availableServices.length > 1) {
-      setShowPicker(true);
-      return;
-    }
-    setShowLegacyPlans(true);
+    setShowPicker(true);
   }
 
   async function onMessage() {
@@ -72,6 +67,10 @@ export default function MessageAdvisorButton({
     setLoading(true);
     setError("");
     try {
+      if (!isSubscribed) {
+        openSubscribeFlow();
+        return;
+      }
       const result = await tryOpenChat();
       if (result === "gated") openSubscribeFlow();
       else if (result === "error") setError("Couldn't open chat. Please try again.");
@@ -83,7 +82,6 @@ export default function MessageAdvisorButton({
   async function onSubscribed() {
     setShowPicker(false);
     setSingleService(null);
-    setShowLegacyPlans(false);
     router.refresh();
     await tryOpenChat();
   }
@@ -157,15 +155,6 @@ export default function MessageAdvisorButton({
         />
       )}
 
-      {showLegacyPlans && allowsSubscribe && !hasServices && (
-        <SubscribePlansModal
-          advisorId={advisorId}
-          title="Subscribe to chat"
-          subtitle="Subscribe to message this advisor directly — you'll also get their subscriber-only posts."
-          onClose={() => setShowLegacyPlans(false)}
-          onSubscribed={onSubscribed}
-        />
-      )}
     </>
   );
 }

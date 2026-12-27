@@ -9,6 +9,7 @@ import { parseAudience } from "@/lib/post-visibility";
 import { isTradeTimeframe, formatPrice, formatEntryRange } from "@/lib/trades";
 import { subscribersForServiceIds } from "@/lib/subscription-services";
 import { canType } from "@/lib/capabilities-server";
+import { getYahooQuotes } from "@/lib/yahoo-quote";
 
 export const dynamic = "force-dynamic";
 
@@ -219,6 +220,25 @@ export async function POST(req: NextRequest) {
     return err("Trade calls need a disclaimer of at least 20 characters.");
   }
   if (!assetType || !VALID_ASSET.includes(assetType as any)) return err("Invalid asset type");
+
+  const symbol = (body.marketSymbol ?? "").trim().toUpperCase();
+  const exchange = (body.exchange ?? "").trim().toUpperCase();
+  if (assetType === "equity") {
+    if (!symbol || (exchange !== "NSE" && exchange !== "BSE")) {
+      return err("Search and pick an NSE or BSE stock. A typed symbol has no live price.");
+    }
+    let ltp = 0;
+    try {
+      const quotes = await getYahooQuotes([{ exchange, symboltoken: "", tradingSymbol: symbol }]);
+      ltp = Number(quotes[0]?.ltp);
+    } catch {
+      ltp = 0;
+    }
+    if (!Number.isFinite(ltp) || ltp <= 0) {
+      return err("No live price for this symbol, so the post cannot be created.");
+    }
+  }
+
   if (!sentiment || !VALID_SENTIMENT.includes(sentiment as any)) return err("Invalid sentiment");
   if (!riskLevel || !VALID_RISK.includes(riskLevel as any)) return err("Invalid risk level");
 
@@ -275,12 +295,12 @@ export async function POST(req: NextRequest) {
       title,
       content,
       assetType: assetType as any,
-      marketSymbol: body.marketSymbol?.trim() || null,
+      marketSymbol: symbol || null,
       sentiment: sentiment as any,
       riskLevel: riskLevel as any,
       timeframe: body.timeframe?.trim() || null,
       timeframeType,
-      exchange: body.exchange?.trim().toUpperCase() || null,
+      exchange: exchange || null,
       entryType,
       entryPriceMin,
       entryPriceMax,
