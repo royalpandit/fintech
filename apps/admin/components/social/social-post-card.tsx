@@ -120,12 +120,24 @@ export default function SocialPostCard({
     return () => document.removeEventListener("mousedown", close);
   }, [menuOpen]);
 
+  const [shareCopied, setShareCopied] = useState(false);
+
   const share = async () => {
     const url = `${window.location.origin}/user/feed?post=${postState.uuid}`;
-    if (navigator.share) {
-      await navigator.share({ title: postState.title ?? "Market idea", url });
-    } else {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: postState.title ?? "Market idea", url });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+    }
+    try {
       await navigator.clipboard.writeText(url);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1600);
+    } catch {
+      /* clipboard unavailable */
     }
   };
 
@@ -375,7 +387,7 @@ export default function SocialPostCard({
         </button>
         <button type="button" className="sf-action-btn" onClick={share}>
           <FiShare2 size={17} />
-          <span>Share</span>
+          <span>{shareCopied ? "Copied" : "Share"}</span>
         </button>
         <button
           type="button"

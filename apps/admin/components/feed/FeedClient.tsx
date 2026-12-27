@@ -15,6 +15,7 @@ import {
   FiPlus,
   FiSlash,
   FiSend,
+  FiShare2,
   FiX,
   FiSearch,
   FiTrendingUp,
@@ -271,6 +272,7 @@ function PostCard({
   onBlock: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
   const [postState, setPostState] = useState(post);
   const menuRef = useRef<HTMLDivElement>(null);
   const sColor = SENTIMENT_COLORS[postState.sentiment] ?? "#64748b";
@@ -299,6 +301,25 @@ function PostCard({
     },
   });
   const locked = premium.locked;
+
+  const sharePost = async () => {
+    const url = `${window.location.origin}/user/markets/${postState.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: postState.title, url });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1600);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -509,6 +530,11 @@ function PostCard({
           <FiMessageSquare size={14} />
           {commentCount} {commentCount === 1 ? "comment" : "comments"}
           <FiChevronDown size={12} className={`sf-adv-caret${expanded ? " is-open" : ""}`} />
+        </button>
+
+        <button type="button" className="sf-action-btn" onClick={sharePost}>
+          <FiShare2 size={14} />
+          {shareCopied ? "Copied" : "Share"}
         </button>
       </div>
 

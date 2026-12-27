@@ -70,11 +70,14 @@ function PostRow({
   }
 
   async function onShare() {
-    if (!canInteract) return;
     const url = `${window.location.origin}/user/community/${slug}/post/${p.id}`;
     try {
-      const data = await shareCommunityPost(slug, p.id);
-      setP((prev) => ({ ...prev, share_count: data.share_count }));
+      // Members still record a share. Anyone else can pass the link on;
+      // that must not fail the button or add a second Share control.
+      if (canInteract && isAuthed) {
+        const data = await shareCommunityPost(slug, p.id);
+        setP((prev) => ({ ...prev, share_count: data.share_count }));
+      }
 
       if (typeof navigator.share === "function") {
         try {
@@ -124,10 +127,9 @@ function PostRow({
               className="comm-inline-btn"
               onClick={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 void onShare();
               }}
-              disabled={!isAuthed || !canInteract}
-              title={isAuthed && !canInteract ? "Join this community to share posts" : undefined}
             >
               <FiShare2 size={15} /> Share
             </button>

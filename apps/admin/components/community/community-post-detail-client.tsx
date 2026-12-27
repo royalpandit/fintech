@@ -61,8 +61,10 @@ export default function CommunityPostDetailClient({
     setBusy("share");
     const url = window.location.href;
     try {
-      const data = await shareCommunityPost(slug, post.id);
-      setPost((p) => ({ ...p, share_count: data.share_count }));
+      if (canInteract) {
+        const data = await shareCommunityPost(slug, post.id);
+        setPost((p) => ({ ...p, share_count: data.share_count }));
+      }
 
       // Open the OS share sheet where there is one; fall back to the clipboard.
       if (typeof navigator.share === "function") {
@@ -152,8 +154,7 @@ export default function CommunityPostDetailClient({
             type="button"
             className="comm-action-btn"
             onClick={() => void onShare()}
-            disabled={!canInteract || busy === "share"}
-            title={canInteract ? undefined : `Join ${communityName} to share posts`}
+            disabled={busy === "share"}
           >
             <FiShare2 size={16} /> Share
           </button>
