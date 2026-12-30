@@ -127,25 +127,13 @@ export default async function AdvisorPostsPage({
             Draft, track, and manage every sentiment post you publish.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {/* A trade is a post with entry/target/SL. That was only reachable by
-              opening "New Post" and scrolling, so there was no visible way to
-              "post a trade" at all. */}
-          <Link
-            href="/advisor/posts/new?trade=1"
-            className="btn-primary"
-            style={{ padding: "12px 20px" }}
-          >
-            + Post Trade
-          </Link>
-          <Link
-            href="/advisor/posts/new"
-            className="btn-secondary"
-            style={{ padding: "12px 20px" }}
-          >
-            + New Post
-          </Link>
-        </div>
+        <Link
+          href="/advisor/posts/new?trade=1"
+          className="btn-primary"
+          style={{ padding: "12px 20px" }}
+        >
+          + Post Trade
+        </Link>
       </div>
 
       <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>

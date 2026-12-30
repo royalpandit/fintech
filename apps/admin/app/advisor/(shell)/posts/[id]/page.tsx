@@ -46,9 +46,6 @@ export default async function AdvisorPostDetailPage({ params }: { params: { id: 
   });
 
   const isEditable = post.complianceStatus !== "approved";
-  const isTradePost = Boolean(
-    post.entryPriceMin || post.entryPriceMax || post.targetPrice || post.stopLossPrice,
-  );
 
   return (
     <section>
@@ -168,24 +165,6 @@ export default async function AdvisorPostDetailPage({ params }: { params: { id: 
                 </span>
               )}
             </div>
-          )}
-
-          {isTradePost && post.disclaimer && (
-            <p
-              style={{
-                marginTop: 16,
-                padding: 12,
-                background: "rgba(245,158,11,0.12)",
-                border: "1px solid rgba(245,158,11,0.30)",
-                borderRadius: 10,
-                fontSize: 12,
-                fontStyle: "italic",
-                color: "#713f12",
-                lineHeight: 1.6,
-              }}
-            >
-              <strong>Disclaimer:</strong> {post.disclaimer}
-            </p>
           )}
 
           <div
